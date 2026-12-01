@@ -64,7 +64,7 @@ function extruded(b: OsmBuilding, H: number, wall: string, facade: Facade, aniso
 }
 
 export interface Override { at: [number, number]; name: string; wall?: string; roofColour?: string; height?: number; roof?: string }
-export function buildOsmPort(data: { piers: OsmPier[]; buildings: OsmBuilding[] }, ctx: PortCtx, skip?: (x: number, z: number) => boolean, overrides: Override[] = [], replaced: [number, number][] = []) {
+export function buildOsmPort(data: { piers: OsmPier[]; buildings: OsmBuilding[]; quay?: [number, number, number][] }, ctx: PortCtx, skip?: (x: number, z: number) => boolean, overrides: Override[] = [], replaced: [number, number][] = []) {
   const { rng, heightAt, uTime, aniso } = ctx;
   const root = new THREE.Group();
   const isWater = (x: number, z: number) => heightAt(x, z) < -0.6;
@@ -84,6 +84,7 @@ export function buildOsmPort(data: { piers: OsmPier[]; buildings: OsmBuilding[] 
     }
   }
   root.add(b.build());
+  for (const [x, z, heading] of data.quay ?? []) berths.push({ x, z, heading, maxLen: 11 });
   const fleet = placeYachts(berths, segs, isWater, rng, uTime, 0.62);
   root.add(fleet.group);
 

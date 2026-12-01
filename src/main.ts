@@ -8,6 +8,7 @@ import { buildWater } from './world/water';
 import { buildTrees } from './world/trees';
 import { buildCentrum, footprints, insideRect } from './scenes/centrum';
 import { buildOsmPort, pointInPoly } from './scenes/osmPort';
+import { AreaManager, punchHole } from './world/areas';
 import { buildLandmarks, LANDMARK_RECTS, OSM_OVERRIDES, OSM_REPLACED } from './scenes/landmarks';
 import { mulberry32 } from './objects/batch';
 import { FIXED, portsFromOsm, type Port } from './ports';
@@ -77,6 +78,7 @@ function envFromSky() {
 let heightAt: (x: number, z: number) => number = () => 0;
 let centrum: ReturnType<typeof buildCentrum> | null = null;
 let pins: ReturnType<typeof buildPins> | null = null;
+let areas: AreaManager | null = null;
 
 async function boot() {
   progress.add('meta', 1, 'Dane świata…');
@@ -120,7 +122,7 @@ async function boot() {
     westF = { ...(wh as any), layer: meta.west }; westOsm = wo; westTiles = imgs as any;
   } else progress.set('west', 1);
   const outer = meta.lake ?? meta.region;
-  heightAt = (x, z) => sampleHeight(czF, x, z) ?? (westF ? sampleHeight(westF, x, z) : null) ?? sampleHeight(rgF, x, z) ?? (lakeF ? sampleHeight(lakeF, x, z) : null)
+  heightAt = (x, z) => sampleHeight(czF, x, z) ?? (westF ? sampleHeight(westF, x, z) : null) ?? areas?.heightAt(x, z) ?? sampleHeight(rgF, x, z) ?? (lakeF ? sampleHeight(lakeF, x, z) : null)
     ?? (z > outer.extent.z1 || x < outer.extent.x0 || x > outer.extent.x1 || z < outer.extent.z0 ? 0.6 : -3);
 
   const tex = (img: ImageBitmap | HTMLImageElement) => {
@@ -128,11 +130,13 @@ async function boot() {
     t.flipY = !(img instanceof ImageBitmap); t.anisotropy = renderer.capabilities.getMaxAnisotropy();
     t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.needsUpdate = true; return t;
   };
+  const rng = mulberry32(20261201);
   progress.set('build', 0.1); await nextFrame();
   envFromSky();
   const czE = meta.cz.extent;
   const holes = [czE, ...(meta.west ? [meta.west.extent] : [])];
-  scene.add(buildTerrain(rgF, tex(rgImg), holes));
+  const regionMesh = buildTerrain(rgF, tex(rgImg), holes);
+  scene.add(regionMesh);
   if (westF && meta.west) {
     const T = meta.west.tiles, gw = westF.w, gh = westF.h;
     for (let j = 0; j < T; j++) for (let i = 0; i < T; i++) {
@@ -141,11 +145,15 @@ async function boot() {
     }
   }
   scene.add(buildTerrain(czF, tex(czImg)));
-  if (lakeF && lakeImg) scene.add(buildTerrain(lakeF, tex(lakeImg), [meta.region.extent]));
+  let lakeMesh: THREE.Mesh | null = null;
+  if (lakeF && lakeImg) { lakeMesh = buildTerrain(lakeF, tex(lakeImg), [meta.region.extent]); scene.add(lakeMesh); }
+  if (meta.areas?.length) {
+    areas = new AreaManager(scene, meta.areas, { rng, uTime, aniso: renderer.capabilities.getMaxAnisotropy(), tex, heightAt: (x, z) => heightAt(x, z) },
+      (e) => [regionMesh, ...(lakeMesh ? [lakeMesh] : [])].map((m) => punchHole(m, e)));
+  }
   scene.add(buildFarLand(outer));
   progress.set('build', 0.35); await nextFrame();
 
-  const rng = mulberry32(20261201);
   centrum = buildCentrum({ uTime, aniso: renderer.capabilities.getMaxAnisotropy(), rng, heightAt });
   scene.add(centrum.group);
   progress.set('build', 0.55); await nextFrame();
@@ -200,6 +208,7 @@ function flyTo(p: Port) {
   const dist = toT.distanceTo(controls.target);
   flight = { t0: performance.now(), dur: Math.min(5200, 1600 + dist * 1.4), fromP: camera.position.clone(), fromT: controls.target.clone(), toP, toT, arc: Math.min(900, dist * 0.35) };
   $('place-name').textContent = p.name; $('place-sub').textContent = p.sub;
+  const a = areas?.find(tx, tz, 300); if (a) areas!.ensure(a.name);
 }
 
 function setupPorts() {
@@ -252,6 +261,7 @@ function frame() {
   if (Math.abs(sun.shadow.camera.right - Sz) > 10) { Object.assign(sun.shadow.camera, { left: -Sz, right: Sz, top: Sz, bottom: -Sz }); sun.shadow.camera.updateProjectionMatrix(); }
   centrum?.update(uTime.value);
   pins?.update(camera);
+  areas?.update(controls.target, camera.position.y);
   renderer.render(scene, camera);
   requestAnimationFrame(frame);
 }

@@ -34,10 +34,10 @@ export function fetchWithProgress(url: string, type: XMLHttpRequestResponseType,
   });
 }
 
-export async function loadImage(url: string, onProgress: (f: number) => void): Promise<ImageBitmap | HTMLImageElement> {
+export async function loadImage(url: string, onProgress: (f: number) => void, maxSize = 0): Promise<ImageBitmap | HTMLImageElement> {
   const blob: Blob = await fetchWithProgress(url, 'blob', onProgress);
   if ('createImageBitmap' in window) {
-    try { return await createImageBitmap(blob, { imageOrientation: 'flipY' } as ImageBitmapOptions); } catch { /* fallback */ }
+    try { return await createImageBitmap(blob, { imageOrientation: 'flipY', ...(maxSize ? { resizeWidth: maxSize, resizeHeight: maxSize, resizeQuality: 'high' } : {}) } as ImageBitmapOptions); } catch { /* fallback */ }
   }
   return new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = rej; im.src = URL.createObjectURL(blob); });
 }

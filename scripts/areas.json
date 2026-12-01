@@ -1,0 +1,9 @@
+[
+  {"name": "dabie",     "title": "Marina Dąbie",               "x0": 1350,  "x1": 2550,  "z0": -1400,  "z1": -200},
+  {"name": "goclaw",    "title": "Marina Gocław",              "x0": -2600, "x1": -1450, "z0": -9250,  "z1": -8100},
+  {"name": "stolczyn",  "title": "Stołczyn i Fosfan",          "x0": -1950, "x1": -900,  "z0": -10550, "z1": -9500},
+  {"name": "lubczyna",  "title": "Marina Lubczyna",            "x0": 3800,  "x1": 4950,  "z0": -12550, "z1": -11400},
+  {"name": "ludowa",    "title": "Przystań Ludowa",            "x0": -3850, "x1": -2750, "z0": -6500,  "z1": -5400},
+  {"name": "northeast", "title": "North East Marina",          "x0": -4950, "x1": -3800, "z0": -4050,  "z1": -2900},
+  {"name": "regalica",  "title": "Nad Regalicą",               "x0": -2500, "x1": -1400, "z0": -280,   "z1": 820}
+]

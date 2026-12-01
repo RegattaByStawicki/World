@@ -38,3 +38,5 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--deep);
 .attrib { position: absolute; right: max(10px, env(safe-area-inset-right)); bottom: max(8px, env(safe-area-inset-bottom)); font-size: 11px; opacity: .75;
   background: rgba(0,0,0,.35); padding: 3px 8px; border-radius: 6px; }
 @media (max-width: 600px) { .hint { white-space: normal; width: 88vw; text-align: center; } }
+.toast { position: absolute; left: 50%; transform: translateX(-50%); top: max(70px, calc(env(safe-area-inset-top) + 60px));
+  background: var(--glass); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); padding: 8px 14px; border-radius: 99px; font-size: 13px; font-variant-numeric: tabular-nums; }
