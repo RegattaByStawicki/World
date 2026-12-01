@@ -96,7 +96,7 @@ export function buildOsmPort(data: { piers: OsmPier[]; buildings: OsmBuilding[];
     const bd: OsmBuilding = ov ? { ...raw, colour: ov.wall ?? raw.colour, roofColour: ov.roofColour ?? raw.roofColour, height: ov.height ?? raw.height, roof: ov.roof ?? raw.roof } : raw;
     if (skip && skip(bd.outer[0][0], bd.outer[0][1])) continue;
     const area = polyArea(bd.outer); if (area < 8) continue;
-    const levels = bd.levels ?? (['service', 'garage', 'garages', 'shed', 'boathouse'].includes(bd.type) ? 1 : 2);
+    const levels = Math.max(1, Math.round(bd.levels || (['service', 'garage', 'garages', 'shed', 'boathouse'].includes(bd.type) ? 1 : 2)));
     const H = bd.height ?? Math.max(2.6, levels * 3 + 0.3);
     const wall = bd.colour ?? WALL[bd.type] ?? WALL.yes;
     const facade: Facade = ['industrial', 'manufacture', 'warehouse', 'service', 'garage', 'garages'].includes(bd.type) ? 'hall' : levels >= 3 || ['retail', 'commercial', 'office'].includes(bd.type) ? 'office' : 'house';

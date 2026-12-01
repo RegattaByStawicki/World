@@ -11,6 +11,7 @@ sys.path.insert(0, os.path.dirname(__file__))
 from prep_showcase import LAT0, LON0, MLAT, MLON, WMS, water_auto, heights_from_mask, trees, OUT, RAW
 
 TILES, TPX, GRID = 2, 2048, 2.0
+ROOT_DIR = os.path.join(os.path.dirname(__file__), '..')
 latlon = lambda x, z: (LAT0 - z / MLAT, LON0 + x / MLON)
 
 def build(cfg, osm):
@@ -57,6 +58,13 @@ def build(cfg, osm):
     # ortofoto bywa mylone przez cienie lasu: woda z ortofoto liczy się tylko blisko wody z OSM
     near_osm = nd.distance_transform_edt(~osm_w) * sx < 120
     water = ((closed & near_osm) | osm_w) & ~bld
+    # pod statkami z listy (src/data/ships.json) zawsze woda — na ortofoto kadłub wygląda jak ląd
+    shp = Image.new('L', (W, H), 0); ds = ImageDraw.Draw(shp)
+    for sh in json.load(open(os.path.join(ROOT_DIR, 'src', 'data', 'ships.json'))):
+        (ax, az), (bx, bz) = sh['a'], sh['b']; L = ((bx - ax) ** 2 + (bz - az) ** 2) ** 0.5 or 1
+        B = L * 0.2 + 6; nx, nz = -(bz - az) / L * B / 2, (bx - ax) / L * B / 2
+        ds.polygon([px((ax + nx, az + nz)), px((bx + nx, bz + nz)), px((bx - nx, bz - nz)), px((ax - nx, az - nz))], fill=255)
+    water |= np.asarray(shp) > 127
     gw, gh = int(round((X1 - X0) / GRID)), int(round((Z1 - Z0) / GRID))
     wm = np.asarray(Image.fromarray((water * 255).astype(np.uint8)).resize((gw, gh), Image.BILINEAR)) > 127
     h = heights_from_mask(wm, 0.9, -2.5, 1); lo, hi = -4.0, 4.0
@@ -82,6 +90,8 @@ def build(cfg, osm):
     blds = [{'outer': b['outer'], 'levels': b.get('levels'), 'height': b.get('height'), 'type': b['type'], 'roof': b.get('roof'),
              'colour': b.get('colour'), 'roofColour': b.get('roofColour')} for b in osm['buildings'] if inb(b['outer'][0])]
     tr = trees(a, water, E, 26, 3000)
+    dens = cfg.get('trees', 1.0)
+    tr = tr[:int(len(tr) * dens)]
     # miejsca przy nabrzeżach wewnątrz obrysów marin z OSM (dziobem do kei), gdy brakuje pomostów
     quay = []
     gx = lambda q: ((q[0] - X0) / GRID, (q[1] - Z0) / GRID)

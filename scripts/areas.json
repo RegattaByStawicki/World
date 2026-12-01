@@ -36,15 +36,6 @@
   "motorShare": 0.3
  },
  {
-  "name": "ludowa",
-  "title": "Przystań Ludowa",
-  "x0": -3850,
-  "x1": -2750,
-  "z0": -6500,
-  "z1": -5400,
-  "motorShare": 0.6
- },
- {
   "name": "northeast",
   "title": "North East Marina",
   "x0": -4950,
@@ -61,5 +52,34 @@
   "z0": -280,
   "z1": 820,
   "motorShare": 0.9
+ },
+ {
+  "name": "srodmiescie",
+  "title": "Wały Chrobrego i Łasztownia",
+  "x0": -5300,
+  "x1": -4000,
+  "z0": -4400,
+  "z1": -3100,
+  "motorShare": 0.6
+ },
+ {
+  "name": "port",
+  "title": "Port Szczecin — nabrzeża",
+  "x0": -4000,
+  "x1": -2700,
+  "z0": -4600,
+  "z1": -3300,
+  "motorShare": 0.5,
+  "trees": 0.0
+ },
+ {
+  "name": "stocznia",
+  "title": "Stocznia — Gryfia i Wulkan",
+  "x0": -4300,
+  "x1": -2900,
+  "z0": -6300,
+  "z1": -4900,
+  "motorShare": 0.5,
+  "trees": 0.25
  }
 ]

@@ -10,6 +10,9 @@ import { buildCentrum, footprints, insideRect } from './scenes/centrum';
 import { buildOsmPort, pointInPoly } from './scenes/osmPort';
 import { AreaManager, punchHole } from './world/areas';
 import { buildBridges } from './world/bridges';
+import { City } from './world/city';
+import { buildStructures } from './world/structures';
+import { buildShips, SHIPS } from './objects/ships';
 import { buildLandmarks, LANDMARK_RECTS, OSM_OVERRIDES, OSM_REPLACED } from './scenes/landmarks';
 import { mulberry32 } from './objects/batch';
 import { FIXED, portsFromOsm, type Port } from './ports';
@@ -38,7 +41,7 @@ const camera = new THREE.PerspectiveCamera(52, innerWidth / innerHeight, 0.3, 16
 camera.position.set(100, 30, -205);
 
 const controls = new OrbitControls(camera, renderer.domElement);
-(window as any).__world = { camera, controls };  // do zrzutów testowych
+(window as any).__world = { camera, controls, scene };  // do zrzutów testowych
 controls.target.set(22, 2, -58);
 controls.enableDamping = true; controls.dampingFactor = 0.08;
 controls.maxPolarAngle = Math.PI * 0.485; controls.minDistance = 4; controls.maxDistance = 14000;
@@ -81,6 +84,7 @@ let heightAt: (x: number, z: number) => number = () => 0;
 let centrum: ReturnType<typeof buildCentrum> | null = null;
 let pins: ReturnType<typeof buildPins> | null = null;
 let areas: AreaManager | null = null;
+let city: City | null = null;
 
 async function boot() {
   progress.add('meta', 1, 'Dane świata…');
@@ -149,9 +153,14 @@ async function boot() {
   scene.add(buildTerrain(czF, tex(czImg)));
   let lakeMesh: THREE.Mesh | null = null;
   if (lakeF && lakeImg) { lakeMesh = buildTerrain(lakeF, tex(lakeImg), [meta.region.extent]); scene.add(lakeMesh); }
+  if ((meta as any).city) {
+    const cm = (meta as any).city;
+    city = new City(scene, cm.tile, cm.tiles, (x, z) => heightAt(x, z));
+  }
   if (meta.areas?.length) {
     areas = new AreaManager(scene, meta.areas, { rng, uTime, aniso: renderer.capabilities.getMaxAnisotropy(), tex, heightAt: (x, z) => heightAt(x, z) },
-      (e) => [regionMesh, ...(lakeMesh ? [lakeMesh] : [])].map((m) => punchHole(m, e)));
+      (e) => [regionMesh, ...(lakeMesh ? [lakeMesh] : [])].map((m) => punchHole(m, e)),
+      (name, loaded) => city?.setZoneHidden(name, loaded));
   }
   scene.add(buildFarLand(outer));
   progress.set('build', 0.35); await nextFrame();
@@ -163,6 +172,11 @@ async function boot() {
     const br = await fetchWithProgress(dataUrl('bridges.json'), 'json', () => {});
     scene.add(buildBridges(br, (x, z) => heightAt(x, z)));
   } catch (e) { console.warn('mosty:', e); }
+  scene.add(buildShips(SHIPS, uTime));
+  try {
+    const st = await fetchWithProgress(dataUrl('structures.json'), 'json', () => {});
+    if (st.length) scene.add(buildStructures(st, (x, z) => heightAt(x, z), rng));
+  } catch (e) { console.warn('struktury:', e); }
   progress.set('build', 0.55); await nextFrame();
   let westBuildings: [number, number][][] = [];
   if (westOsm) {
@@ -269,6 +283,7 @@ function frame() {
   centrum?.update(uTime.value);
   pins?.update(camera);
   areas?.update(controls.target, camera.position.y);
+  city?.update(controls.target, camera.position.y);
   renderer.render(scene, camera);
   requestAnimationFrame(frame);
 }

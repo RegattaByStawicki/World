@@ -13,6 +13,10 @@ export const FIXED: Port[] = [
   { id: 'niebieska-hala', group: 'Przestrzenna', name: 'Niebieska hala i kopuła', sub: 'plac remontowy na wschód od kempingu', target: [320, 10], view: [-30, 55, -130] },
   { id: 'most-clowy', group: 'Mosty', name: 'Most Cłowy i mosty na Regalicy', sub: 'Przestrzenna / Gdańska', target: [-1480, -185], view: [180, 70, 230] },
   { id: 'trasa-zamkowa', group: 'Mosty', name: 'Trasa Zamkowa i Most Portowy', sub: 'Odra / Parnica', target: [-4480, -2300], view: [380, 150, 320] },
+  { id: 'waly', group: 'Szczecin', name: 'Wały Chrobrego', sub: 'statki pasażerskie, Odra', target: [-4420, -3880], view: [320, 110, 120] },
+  { id: 'lasztownia', group: 'Szczecin', name: 'Łasztownia i marina', sub: 'Trasa Zamkowa', target: [-4380, -3460], view: [220, 90, -220] },
+  { id: 'port-szczecin', group: 'Szczecin', name: 'Port — nabrzeża', sub: 'magazyny, statki, dźwigi', target: [-3500, -4000], view: [380, 150, 260] },
+  { id: 'stocznia', group: 'Szczecin', name: 'Stocznia — Wulkan i Gryfia', sub: 'tankowiec, masowce', target: [-3500, -5560], view: [260, 55, -60] },
   { id: 'dabie', group: 'Jezioro', name: 'Jezioro Dąbie', sub: 'otwarta woda', target: [981, -890], view: [-260, 140, 380] },
   { id: 'panorama', group: 'Jezioro', name: 'Całe Dąbie z lotu ptaka', sub: 'Małe i Duże Dąbie · OSM', target: [2310, -5070], view: [-2600, 5200, 6200] },
 ];

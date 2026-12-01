@@ -21,6 +21,7 @@ export class AreaManager {
     private areas: AreaMeta[],
     private ctx: { rng: () => number; uTime: { value: number }; aniso: number; tex: (img: ImageBitmap | HTMLImageElement) => THREE.Texture; heightAt: (x: number, z: number) => number },
     private punch: (e: Layer['extent']) => (() => void)[],
+    private onZone: (name: string, loaded: boolean) => void = () => {},
   ) {
     this.toast = document.createElement('div'); this.toast.className = 'toast'; this.toast.hidden = true;
     document.getElementById('hud')!.appendChild(this.toast);
@@ -32,7 +33,9 @@ export class AreaManager {
   }
 
   find(x: number, z: number, margin = 0) {
-    return this.areas.find((a) => x > a.extent.x0 - margin && x < a.extent.x1 + margin && z > a.extent.z0 - margin && z < a.extent.z1 + margin);
+    const c = (a: AreaMeta) => Math.hypot((a.extent.x0 + a.extent.x1) / 2 - x, (a.extent.z0 + a.extent.z1) / 2 - z);
+    return this.areas.filter((a) => x > a.extent.x0 - margin && x < a.extent.x1 + margin && z > a.extent.z0 - margin && z < a.extent.z1 + margin)
+      .sort((a, b) => c(a) - c(b))[0];
   }
 
   /** Wywoływane co klatkę: wczytuje obszar, nad którym (lub blisko którego) jest kamera. */
@@ -83,6 +86,7 @@ export class AreaManager {
         .slice(0, QUALITY.mobile ? 1200 : 3000);
       group.add(buildTrees(tr, (x, z) => Math.max(this.ctx.heightAt(x, z), 0.5), this.ctx.rng));
       this.scene.add(group);
+      this.onZone(meta.name, true);
       console.info(`obszar ${meta.name}:`, port.piers, 'odcinków pomostów,', port.yachts, 'jachtów,', port.buildings, 'budynków');
       this.evict(meta.name);
     } finally { this.show(null); }
@@ -99,6 +103,7 @@ export class AreaManager {
         for (const m of [].concat(o.material ?? [])) { (m as any).map?.dispose?.(); (m as any).dispose?.(); }
       });
       old.restore.forEach((f) => f());
+      this.onZone(old.meta.name, false);
       this.loaded.delete(old.meta.name);
     }
   }

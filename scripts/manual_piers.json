@@ -1,22 +1,5 @@
 {
  "_opis": "Pomosty odrysowane ręcznie z ortofotomapy GUGiK tam, gdzie brakuje ich w OSM. Metry lokalne (x=wschód, z=południe).",
- "ludowa": [
-  {
-   "name": "Przystań Ludowa",
-   "pts": [
-    [
-     -3317,
-     -5943
-    ],
-    [
-     -3275,
-     -5928
-    ]
-   ],
-   "width": 3.0,
-   "floating": false
-  }
- ],
  "goclaw": [
   {
    "name": "Gocław pomost pływający",
@@ -131,5 +114,22 @@
   }
  ],
  "regalica": [],
- "_regalica": "Kanał Nad Regalicą: łodzie stoją przy brzegach kanału — miejsca liczone automatycznie z obrysu przystani (OSM) i maski wody."
+ "_regalica": "Kanał Nad Regalicą: łodzie stoją przy brzegach kanału — miejsca liczone automatycznie z obrysu przystani (OSM) i maski wody.",
+ "stocznia": [
+  {
+   "name": "Przystań Ludowa",
+   "pts": [
+    [
+     -3317,
+     -5943
+    ],
+    [
+     -3275,
+     -5928
+    ]
+   ],
+   "width": 3.0,
+   "floating": false
+  }
+ ]
 }
