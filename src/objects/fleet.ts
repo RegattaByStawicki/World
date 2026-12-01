@@ -13,10 +13,11 @@ export function segDist(px: number, pz: number, a: [number, number], b: [number,
 }
 
 let templates: YachtTemplate[] | null = null;
+export function yachtTemplates() { return (templates ??= [7.2, 8.6, 10, 11.6].map((L, i) => yachtTemplate(L, [0x1f3f66, 0x23476e, 0x5b6670, 0x183152][i]))); }
 const HULLS = [0xffffff, 0xffffff, 0xffffff, 0xffffff, 0xf4efe2, 0xffffff, 0x1f3550, 0xffffff, 0x2f4a3a, 0xffffff, 0xc9d6df];
 
 export function placeYachts(berths: Berth[], segs: Seg[], isWater: (x: number, z: number) => boolean, rng: () => number, uTime: { value: number }, occupancy = 0.66) {
-  templates ??= [7.2, 8.6, 10, 11.6].map((L, i) => yachtTemplate(L, [0x1f3f66, 0x23476e, 0x5b6670, 0x183152][i]));
+  templates = yachtTemplates();
   const hullMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.35, side: THREE.DoubleSide });
   const detMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, side: THREE.DoubleSide });
   addBobbing(hullMat, { uTime }); addBobbing(detMat, { uTime });

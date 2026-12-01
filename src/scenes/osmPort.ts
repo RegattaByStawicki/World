@@ -63,7 +63,8 @@ function extruded(b: OsmBuilding, H: number, wall: string, facade: Facade, aniso
   const grp = new THREE.Group(); grp.add(walls, roof); return grp;
 }
 
-export function buildOsmPort(data: { piers: OsmPier[]; buildings: OsmBuilding[] }, ctx: PortCtx, skip?: (x: number, z: number) => boolean) {
+export interface Override { at: [number, number]; name: string; wall?: string; roofColour?: string; height?: number; roof?: string }
+export function buildOsmPort(data: { piers: OsmPier[]; buildings: OsmBuilding[] }, ctx: PortCtx, skip?: (x: number, z: number) => boolean, overrides: Override[] = [], replaced: [number, number][] = []) {
   const { rng, heightAt, uTime, aniso } = ctx;
   const root = new THREE.Group();
   const isWater = (x: number, z: number) => heightAt(x, z) < -0.6;
@@ -87,8 +88,11 @@ export function buildOsmPort(data: { piers: OsmPier[]; buildings: OsmBuilding[] 
   root.add(fleet.group);
 
   let nb = 0;
-  for (const bd of data.buildings) {
-    if (bd.outer.length < 4) continue;
+  for (const raw of data.buildings) {
+    if (raw.outer.length < 4) continue;
+    if (replaced.some(([x, z]) => pointInPoly(x, z, raw.outer))) continue;
+    const ov = overrides.find((o) => pointInPoly(o.at[0], o.at[1], raw.outer));
+    const bd: OsmBuilding = ov ? { ...raw, colour: ov.wall ?? raw.colour, roofColour: ov.roofColour ?? raw.roofColour, height: ov.height ?? raw.height, roof: ov.roof ?? raw.roof } : raw;
     if (skip && skip(bd.outer[0][0], bd.outer[0][1])) continue;
     const area = polyArea(bd.outer); if (area < 8) continue;
     const levels = bd.levels ?? (['service', 'garage', 'garages', 'shed', 'boathouse'].includes(bd.type) ? 1 : 2);

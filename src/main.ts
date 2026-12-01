@@ -8,6 +8,7 @@ import { buildWater } from './world/water';
 import { buildTrees } from './world/trees';
 import { buildCentrum, footprints, insideRect } from './scenes/centrum';
 import { buildOsmPort, pointInPoly } from './scenes/osmPort';
+import { buildLandmarks, LANDMARK_RECTS, OSM_OVERRIDES, OSM_REPLACED } from './scenes/landmarks';
 import { mulberry32 } from './objects/batch';
 import { FIXED, portsFromOsm, type Port } from './ports';
 import { buildPins } from './world/pins';
@@ -150,20 +151,23 @@ async function boot() {
   progress.set('build', 0.55); await nextFrame();
   let westBuildings: [number, number][][] = [];
   if (westOsm) {
-    const wp = buildOsmPort(westOsm, { uTime, aniso: renderer.capabilities.getMaxAnisotropy(), rng, heightAt });
+    const wp = buildOsmPort(westOsm, { uTime, aniso: renderer.capabilities.getMaxAnisotropy(), rng, heightAt }, undefined, OSM_OVERRIDES, OSM_REPLACED);
     scene.add(wp.group);
     westBuildings = westOsm.buildings.map((b: any) => b.outer);
     console.info('west:', wp.piers, 'odcinków pomostów,', wp.yachts, 'jachtów,', wp.buildings, 'budynków');
   }
+  // obiekty charakterystyczne: hala YKP, zimowisko LOK, niebieska hala, kopuła…
+  scene.add(buildLandmarks(rng, uTime, renderer.capabilities.getMaxAnisotropy(),
+    (x, z) => heightAt(x, z) > 0.5 && !westBuildings.some((pg) => pointInPoly(x, z, pg))));
   progress.set('build', 0.7); await nextFrame();
 
-  const fps = footprints();
+  const fps = [...footprints(), ...LANDMARK_RECTS];
   const czTrees = meta.cz.trees.filter(([x, z]) => heightAt(x, z) > 0.3 && !fps.some((r) => insideRect(x, z, r)));
   const inCz = (x: number, z: number) => x > czE.x0 && x < czE.x1 && z > czE.z0 && z < czE.z1;
   const wE = meta.west?.extent;
   const inWest = (x: number, z: number) => !!wE && x > wE.x0 && x < wE.x1 && z > wE.z0 && z < wE.z1;
-  const rgTrees = meta.region.trees.filter(([x, z]) => !inCz(x, z) && !inWest(x, z) && heightAt(x, z) > 0.3).slice(0, QUALITY.regionTrees);
-  const westTrees = (meta.west?.trees ?? []).filter(([x, z]) => heightAt(x, z) > 0.3 && !westBuildings.some((pg) => pointInPoly(x, z, pg)));
+  const rgTrees = meta.region.trees.filter(([x, z]) => !inCz(x, z) && !inWest(x, z) && heightAt(x, z) > 0.3 && !LANDMARK_RECTS.some((r) => insideRect(x, z, r))).slice(0, QUALITY.regionTrees);
+  const westTrees = (meta.west?.trees ?? []).filter(([x, z]) => heightAt(x, z) > 0.3 && !westBuildings.some((pg) => pointInPoly(x, z, pg)) && !LANDMARK_RECTS.some((r) => insideRect(x, z, r)));
   scene.add(buildTrees([...czTrees, ...westTrees, ...rgTrees], (x, z) => Math.max(heightAt(x, z), 0.5), rng));
   $('attrib').textContent = [meta.osmAttribution, meta.attribution].filter(Boolean).join(' · ');
   if (meta.marinas?.length) {

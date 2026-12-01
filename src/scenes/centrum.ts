@@ -36,7 +36,7 @@ const QUAY_A: [number, number][] = [[-128, -112], [-125, -108], [-100, -92], [-8
 const QUAY_B: [number, number][] = [[47, -28.6], [55, -28], [64, -26], [100, -24], [118, -26], [200, -33], [282, -40]];
 
 export const BUILDINGS: BuildingSpec[] = [
-  // Hala / hangar sprzętu (turkusowy dach)
+  // Hala Klubu Sportowego TSUNAMI (turkusowy dach)
   { x: 31.8, z: 37.2, w: 35.8, d: 44.4, floors: 2, floorH: 3.2, roof: 'gable', roofH: 4.2, ridgeAlongX: false, wall: '#d6d1c4', roofColor: '#4fa39a', facade: 'hall' },
   // zabudowa Centrum (ciemne dachy czterospadowe)
   { x: -41, z: -22, w: 14, d: 20, floors: 2, roof: 'hip', roofH: 4, wall: '#ebe6da', roofColor: '#464a4f', tiles: true },
@@ -46,7 +46,7 @@ export const BUILDINGS: BuildingSpec[] = [
   { x: 74.6, z: 76.5, w: 16, d: 32, floors: 1, floorH: 4, roof: 'flat', wall: '#ecebe6', roofColor: '#c9ccce', facade: 'hall' },
   { x: 79.0, z: 128.4, w: 17.5, d: 33, floors: 1, floorH: 4, roof: 'flat', wall: '#ecebe6', roofColor: '#c9ccce', facade: 'hall' },
   { x: 253, z: 20, w: 19, d: 17, floors: 2, roof: 'flat', wall: '#d9dcd6', roofColor: '#8f959a', facade: 'office' },
-  // zachód: budynki z czerwonymi dachami
+  // zachód: budynki z czerwonymi dachami (Centrum Żeglarskie wg OSM/Google; nad wodą: „Nad Wodą”)
   { x: -132, z: -81.8, w: 36, d: 22, rot: -0.5, floors: 3, roof: 'gable', roofH: 6, wall: '#efe6d6', roofColor: '#a8432f', tiles: true },
   { x: -133.6, z: -26.7, w: 16.6, d: 22, floors: 3, roof: 'hip', roofH: 5, wall: '#f0e7d3', roofColor: '#b04a35', tiles: true },
   { x: -188, z: -56, w: 16, d: 33, floors: 3, roof: 'hip', roofH: 5, wall: '#eee5d2', roofColor: '#ad4632', tiles: true },
