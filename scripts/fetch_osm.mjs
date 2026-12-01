@@ -46,9 +46,15 @@ async function query(name, body) {
 
 async function overpass() {
   const seen = new Set(), elements = [];
+  // każde zapytanie w 4 częściach (2x2), żeby nie przekraczać limitów serwerów
+  const [S, W, N, E] = BBOX, ms = (S + N) / 2, mw = (W + E) / 2;
+  const parts = [[S, W, ms, mw], [S, mw, ms, E], [ms, W, N, mw], [ms, mw, N, E]].map((q) => q.join(','));
   for (const [name, body] of Object.entries(GROUPS)) {
-    for (const el of await query(name, body)) {
-      const k = el.type + el.id; if (!seen.has(k)) { seen.add(k); elements.push(el); }
+    for (const [pi, part] of parts.entries()) {
+      for (const el of await query(`${name}#${pi + 1}`, body.split(b).join(part))) {
+        const k = el.type + el.id; if (!seen.has(k)) { seen.add(k); elements.push(el); }
+      }
+      await new Promise((r) => setTimeout(r, 3000));
     }
   }
   return { elements };
