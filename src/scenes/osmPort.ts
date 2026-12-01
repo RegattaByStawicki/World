@@ -1,0 +1,108 @@
+import * as THREE from 'three';
+import { Batcher } from '../objects/batch';
+import { registerPierParts, buildPier, type Berth } from '../objects/pier';
+import { placeYachts, type Seg } from '../objects/fleet';
+import { buildBuilding, facadeTexture, type Facade } from '../objects/building';
+
+// Porty z danych OSM: pomosty (deski na palach / pływakach), jachty przy pomostach, budynki z prawdziwych obrysów.
+
+export interface OsmPier { pts: [number, number][]; floating: boolean; width?: number; name?: string }
+export interface OsmBuilding { outer: [number, number][]; levels?: number; height?: number; type: string; roof?: string; colour?: string; roofColour?: string }
+export interface PortCtx { uTime: { value: number }; aniso: number; rng: () => number; heightAt: (x: number, z: number) => number }
+
+const WALL: Record<string, string> = { residential: '#e8e1d2', apartments: '#e6ddcc', house: '#ece4d4', detached: '#ece4d4', service: '#cfcac0', retail: '#dcd6cc',
+  industrial: '#b9bcbd', manufacture: '#b5b8b9', warehouse: '#babdbe', garage: '#c9c4ba', garages: '#c9c4ba', boathouse: '#b49a7a', yes: '#d8d2c6' };
+const ROOF_PITCHED = ['#7a4636', '#4a4f55', '#8a4a35', '#5a5e63'];
+
+export function pointInPoly(x: number, z: number, poly: [number, number][]) {
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const [xi, zi] = poly[i], [xj, zj] = poly[j];
+    if ((zi > z) !== (zj > z) && x < ((xj - xi) * (z - zi)) / (zj - zi || 1e-9) + xi) inside = !inside;
+  }
+  return inside;
+}
+function polyArea(p: [number, number][]) { let a = 0; for (let i = 0, j = p.length - 1; i < p.length; j = i++) a += (p[j][0] + p[i][0]) * (p[j][1] - p[i][1]); return Math.abs(a / 2); }
+
+/** Najmniejszy prostokąt obejmujący (po kierunkach krawędzi). */
+function obb(p: [number, number][]) {
+  let best = { area: Infinity, cx: 0, cz: 0, w: 0, d: 0, rot: 0 };
+  for (let i = 0; i < p.length - 1; i++) {
+    const ang = Math.atan2(p[i + 1][1] - p[i][1], p[i + 1][0] - p[i][0]);
+    const c = Math.cos(ang), s = Math.sin(ang);
+    let u0 = Infinity, u1 = -Infinity, v0 = Infinity, v1 = -Infinity;
+    for (const [x, z] of p) { const u = x * c + z * s, v = -x * s + z * c; u0 = Math.min(u0, u); u1 = Math.max(u1, u); v0 = Math.min(v0, v); v1 = Math.max(v1, v); }
+    const area = (u1 - u0) * (v1 - v0);
+    if (area < best.area) {
+      const uc = (u0 + u1) / 2, vc = (v0 + v1) / 2;
+      best = { area, cx: uc * c - vc * s, cz: uc * s + vc * c, w: u1 - u0, d: v1 - v0, rot: -ang };
+    }
+  }
+  return best;
+}
+
+function extruded(b: OsmBuilding, H: number, wall: string, facade: Facade, aniso: number) {
+  const pts = b.outer.slice(0, b.outer.length > 1 && b.outer[0][0] === b.outer[b.outer.length - 1][0] && b.outer[0][1] === b.outer[b.outer.length - 1][1] ? -1 : undefined);
+  const pos: number[] = [], uv: number[] = [];
+  let run = 0;
+  for (let i = 0; i < pts.length; i++) {
+    const [ax, az] = pts[i], [bx, bz] = pts[(i + 1) % pts.length];
+    const L = Math.hypot(bx - ax, bz - az);
+    const y0 = 0.9, y1 = 0.9 + H;
+    pos.push(ax, y0, az, bx, y0, bz, bx, y1, bz, ax, y0, az, bx, y1, bz, ax, y1, az);
+    const u0 = run / 3.2, u1 = (run + L) / 3.2, v1 = H / 3;
+    uv.push(u0, 0, u1, 0, u1, v1, u0, 0, u1, v1, u0, v1);
+    run += L;
+  }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.computeVertexNormals();
+  const walls = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ map: facadeTexture(wall, facade, aniso), roughness: 0.9, side: THREE.DoubleSide }));
+  const shape = new THREE.Shape(pts.map(([x, z]) => new THREE.Vector2(x, -z)));
+  const rg = new THREE.ShapeGeometry(shape); rg.rotateX(-Math.PI / 2); rg.translate(0, 0.9 + H, 0);
+  const roof = new THREE.Mesh(rg, new THREE.MeshStandardMaterial({ color: b.roofColour ?? '#6f7378', roughness: 0.9, side: THREE.DoubleSide }));
+  walls.castShadow = roof.castShadow = true; walls.receiveShadow = roof.receiveShadow = true;
+  const grp = new THREE.Group(); grp.add(walls, roof); return grp;
+}
+
+export function buildOsmPort(data: { piers: OsmPier[]; buildings: OsmBuilding[] }, ctx: PortCtx, skip?: (x: number, z: number) => boolean) {
+  const { rng, heightAt, uTime, aniso } = ctx;
+  const root = new THREE.Group();
+  const isWater = (x: number, z: number) => heightAt(x, z) < -0.6;
+  const b = new Batcher(); registerPierParts(b);
+  const berths: Berth[] = [], segs: Seg[] = [];
+  for (const p of data.piers) {
+    if (skip && p.pts.every(([x, z]) => skip(x, z))) continue;
+    const width = p.width ?? (p.floating ? 2.4 : 2.0);
+    for (let i = 0; i < p.pts.length - 1; i++) {
+      const a = p.pts[i], c = p.pts[i + 1];
+      const L = Math.hypot(c[0] - a[0], c[1] - a[1]); if (L < 1) continue;
+      // tylko odcinki, które w większości leżą nad wodą
+      let wet = 0; for (let k = 0; k <= 10; k++) if (isWater(a[0] + (c[0] - a[0]) * k / 10, a[1] + (c[1] - a[1]) * k / 10)) wet++;
+      if (wet < 4) continue;
+      segs.push({ a, b: c, width });
+      berths.push(...buildPier(b, { a, b: c, width, type: p.floating ? 'floating' : 'fixed', slots: { left: true, right: true, skipStart: 1.5, skipEnd: 1 } }, rng));
+    }
+  }
+  root.add(b.build());
+  const fleet = placeYachts(berths, segs, isWater, rng, uTime, 0.62);
+  root.add(fleet.group);
+
+  let nb = 0;
+  for (const bd of data.buildings) {
+    if (bd.outer.length < 4) continue;
+    if (skip && skip(bd.outer[0][0], bd.outer[0][1])) continue;
+    const area = polyArea(bd.outer); if (area < 8) continue;
+    const levels = bd.levels ?? (['service', 'garage', 'garages', 'shed', 'boathouse'].includes(bd.type) ? 1 : 2);
+    const H = bd.height ?? Math.max(2.6, levels * 3 + 0.3);
+    const wall = bd.colour ?? WALL[bd.type] ?? WALL.yes;
+    const facade: Facade = ['industrial', 'manufacture', 'warehouse', 'service', 'garage', 'garages'].includes(bd.type) ? 'hall' : levels >= 3 || ['retail', 'commercial', 'office'].includes(bd.type) ? 'office' : 'house';
+    const o = obb(bd.outer);
+    const rectish = area / o.area > 0.86;
+    if (rectish && o.w > 2 && o.d > 2) {
+      const pitched = bd.roof ? !['flat'].includes(bd.roof) : area < 420 && levels <= 3 && !['industrial', 'warehouse', 'manufacture', 'retail'].includes(bd.type);
+      root.add(buildBuilding({ x: o.cx, z: o.cz, w: o.w, d: o.d, rot: o.rot, floors: levels, floorH: H / levels, roof: pitched ? (bd.roof === 'hipped' ? 'hip' : 'gable') : 'flat',
+        roofH: pitched ? Math.min(o.w, o.d) * 0.35 : 0, wall, roofColor: bd.roofColour ?? (pitched ? ROOF_PITCHED[Math.floor(rng() * ROOF_PITCHED.length)] : '#6f7378'), tiles: pitched, facade }, aniso));
+    } else root.add(extruded(bd, H, wall, facade, aniso));
+    nb++;
+  }
+  return { group: root, yachts: fleet.count, piers: segs.length, buildings: nb };
+}

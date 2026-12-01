@@ -7,6 +7,7 @@ import { buildTerrain, buildFarLand, sampleHeight, type HeightField } from './wo
 import { buildWater } from './world/water';
 import { buildTrees } from './world/trees';
 import { buildCentrum, footprints, insideRect } from './scenes/centrum';
+import { buildOsmPort, pointInPoly } from './scenes/osmPort';
 import { mulberry32 } from './objects/batch';
 import { FIXED, portsFromOsm, type Port } from './ports';
 import { buildPins } from './world/pins';
@@ -82,6 +83,7 @@ async function boot() {
   progress.add('rgo', 4, 'Ortofotomapa okolicy (GUGiK)…');
   progress.add('h', 1, 'Model terenu…');
   progress.add('lake', 3, 'Jezioro Dąbie — brzeg i teren (OSM)…');
+  progress.add('west', 6, 'Mariny LOK, AZS, YKP, Pogoń (GUGiK + OSM)…');
   progress.add('build', 3, 'Budowanie sceny…');
 
   const meta: WorldMeta = await fetchWithProgress(dataUrl('world.json'), 'json', (f) => progress.set('meta', f));
@@ -103,8 +105,21 @@ async function boot() {
     ]);
     lakeImg = img; lakeF = { ...lh, layer: meta.lake };
   } else progress.set('lake', 1);
+  // zachód: LOK, AZS, YKP, Pogoń — ostre ortofoto w kafelkach + OSM
+  let westF: HeightField | null = null; let westTiles: (ImageBitmap | HTMLImageElement)[] = []; let westOsm: any = null;
+  if (meta.west) {
+    const T = meta.west.tiles; const fr = new Array(T * T + 2).fill(0);
+    const wset = () => progress.set('west', fr.reduce((a, b) => a + b, 0) / fr.length);
+    const tileUrls: string[] = []; for (let j = 0; j < T; j++) for (let i = 0; i < T; i++) tileUrls.push(`west_ortho_${i}_${j}.jpg`);
+    const [wh, wo, ...imgs] = await Promise.all([
+      loadGray(dataUrl('west_height.png'), (f) => { fr[0] = f; wset(); }),
+      fetchWithProgress(dataUrl('west_osm.json'), 'json', (f) => { fr[1] = f; wset(); }),
+      ...tileUrls.map((u, k) => loadImage(dataUrl(u), (f) => { fr[k + 2] = f; wset(); })),
+    ]);
+    westF = { ...(wh as any), layer: meta.west }; westOsm = wo; westTiles = imgs as any;
+  } else progress.set('west', 1);
   const outer = meta.lake ?? meta.region;
-  heightAt = (x, z) => sampleHeight(czF, x, z) ?? sampleHeight(rgF, x, z) ?? (lakeF ? sampleHeight(lakeF, x, z) : null)
+  heightAt = (x, z) => sampleHeight(czF, x, z) ?? (westF ? sampleHeight(westF, x, z) : null) ?? sampleHeight(rgF, x, z) ?? (lakeF ? sampleHeight(lakeF, x, z) : null)
     ?? (z > outer.extent.z1 || x < outer.extent.x0 || x > outer.extent.x1 || z < outer.extent.z0 ? 0.6 : -3);
 
   const tex = (img: ImageBitmap | HTMLImageElement) => {
@@ -115,22 +130,41 @@ async function boot() {
   progress.set('build', 0.1); await nextFrame();
   envFromSky();
   const czE = meta.cz.extent;
-  scene.add(buildTerrain(rgF, tex(rgImg), czE));
+  const holes = [czE, ...(meta.west ? [meta.west.extent] : [])];
+  scene.add(buildTerrain(rgF, tex(rgImg), holes));
+  if (westF && meta.west) {
+    const T = meta.west.tiles, gw = westF.w, gh = westF.h;
+    for (let j = 0; j < T; j++) for (let i = 0; i < T; i++) {
+      const range = { i0: Math.floor(i * (gw - 1) / T), i1: Math.floor((i + 1) * (gw - 1) / T), j0: Math.floor(j * (gh - 1) / T), j1: Math.floor((j + 1) * (gh - 1) / T) };
+      scene.add(buildTerrain(westF, tex(westTiles[j * T + i]), [], range));
+    }
+  }
   scene.add(buildTerrain(czF, tex(czImg)));
-  if (lakeF && lakeImg) scene.add(buildTerrain(lakeF, tex(lakeImg), meta.region.extent));
+  if (lakeF && lakeImg) scene.add(buildTerrain(lakeF, tex(lakeImg), [meta.region.extent]));
   scene.add(buildFarLand(outer));
   progress.set('build', 0.35); await nextFrame();
 
   const rng = mulberry32(20261201);
   centrum = buildCentrum({ uTime, aniso: renderer.capabilities.getMaxAnisotropy(), rng, heightAt });
   scene.add(centrum.group);
+  progress.set('build', 0.55); await nextFrame();
+  let westBuildings: [number, number][][] = [];
+  if (westOsm) {
+    const wp = buildOsmPort(westOsm, { uTime, aniso: renderer.capabilities.getMaxAnisotropy(), rng, heightAt });
+    scene.add(wp.group);
+    westBuildings = westOsm.buildings.map((b: any) => b.outer);
+    console.info('west:', wp.piers, 'odcinków pomostów,', wp.yachts, 'jachtów,', wp.buildings, 'budynków');
+  }
   progress.set('build', 0.7); await nextFrame();
 
   const fps = footprints();
   const czTrees = meta.cz.trees.filter(([x, z]) => heightAt(x, z) > 0.3 && !fps.some((r) => insideRect(x, z, r)));
   const inCz = (x: number, z: number) => x > czE.x0 && x < czE.x1 && z > czE.z0 && z < czE.z1;
-  const rgTrees = meta.region.trees.filter(([x, z]) => !inCz(x, z) && heightAt(x, z) > 0.3).slice(0, QUALITY.regionTrees);
-  scene.add(buildTrees([...czTrees, ...rgTrees], (x, z) => Math.max(heightAt(x, z), 0.5), rng));
+  const wE = meta.west?.extent;
+  const inWest = (x: number, z: number) => !!wE && x > wE.x0 && x < wE.x1 && z > wE.z0 && z < wE.z1;
+  const rgTrees = meta.region.trees.filter(([x, z]) => !inCz(x, z) && !inWest(x, z) && heightAt(x, z) > 0.3).slice(0, QUALITY.regionTrees);
+  const westTrees = (meta.west?.trees ?? []).filter(([x, z]) => heightAt(x, z) > 0.3 && !westBuildings.some((pg) => pointInPoly(x, z, pg)));
+  scene.add(buildTrees([...czTrees, ...westTrees, ...rgTrees], (x, z) => Math.max(heightAt(x, z), 0.5), rng));
   $('attrib').textContent = [meta.osmAttribution, meta.attribution].filter(Boolean).join(' · ');
   if (meta.marinas?.length) {
     const osmPorts = portsFromOsm(meta.marinas);

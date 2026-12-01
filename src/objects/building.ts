@@ -7,7 +7,7 @@ const texCache = new Map<string, THREE.CanvasTexture>();
 
 export type Facade = 'house' | 'office' | 'hall' | 'cabin';
 
-function facadeTexture(wall: string, kind: Facade, aniso: number) {
+export function facadeTexture(wall: string, kind: Facade, aniso: number) {
   const key = wall + kind;
   if (texCache.has(key)) return texCache.get(key)!;
   const c = document.createElement('canvas'); c.width = 128; c.height = 128;
@@ -37,7 +37,7 @@ function facadeTexture(wall: string, kind: Facade, aniso: number) {
   texCache.set(key, t); return t;
 }
 
-function roofTexture(color: string, tiles: boolean, aniso: number) {
+export function roofTexture(color: string, tiles: boolean, aniso: number) {
   const key = 'roof' + color + tiles;
   if (texCache.has(key)) return texCache.get(key)!;
   const c = document.createElement('canvas'); c.width = 64; c.height = 64; const g = c.getContext('2d')!;

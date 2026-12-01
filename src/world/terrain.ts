@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { Layer } from '../core/geo';
+import type { Layer, Extent } from '../core/geo';
 
 export interface HeightField { w: number; h: number; data: Uint8ClampedArray; layer: Layer }
 
@@ -18,19 +18,21 @@ export function sampleHeight(f: HeightField, x: number, z: number): number | nul
  * Siatka terenu z heightmapy, teksturowana ortofotomapą.
  * hole: obszar (np. wizytówka o wyższej rozdzielczości), w którym ten teren chowamy pod wodę.
  */
-export function buildTerrain(f: HeightField, ortho: THREE.Texture, hole?: { x0: number; x1: number; z0: number; z1: number }) {
+export function buildTerrain(f: HeightField, ortho: THREE.Texture, holes: Extent[] = [], range?: { i0: number; i1: number; j0: number; j1: number }) {
   const e = f.layer.extent;
-  const W = f.w, H = f.h;
+  const FW = f.w, FH = f.h;
+  const r = range ?? { i0: 0, i1: FW - 1, j0: 0, j1: FH - 1 };
+  const W = r.i1 - r.i0 + 1, H = r.j1 - r.j0 + 1;
   const pos = new Float32Array(W * H * 3), uv = new Float32Array(W * H * 2);
-  for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
-    const k = j * W + i;
-    const x = e.x0 + (i / (W - 1)) * (e.x1 - e.x0), z = e.z0 + (j / (H - 1)) * (e.z1 - e.z0);
+  for (let jl = 0; jl < H; jl++) for (let il = 0; il < W; il++) {
+    const k = jl * W + il, i = il + r.i0, j = jl + r.j0;
+    const x = e.x0 + (i / (FW - 1)) * (e.x1 - e.x0), z = e.z0 + (j / (FH - 1)) * (e.z1 - e.z0);
     // brzegi heightmapy bywają zafałszowane (morfologia przy krawędzi obrazu) — bierzemy wartość z wnętrza
-    const ii = Math.min(Math.max(i, 3), W - 4), jj = Math.min(Math.max(j, 3), H - 4);
-    let y = f.layer.hmin + (f.data[jj * W + ii] / 255) * (f.layer.hmax - f.layer.hmin);
-    if (hole && x > hole.x0 + 2 && x < hole.x1 - 2 && z > hole.z0 + 2 && z < hole.z1 - 2) y = -6;
+    const ii = Math.min(Math.max(i, 3), FW - 4), jj = Math.min(Math.max(j, 3), FH - 4);
+    let y = f.layer.hmin + (f.data[jj * FW + ii] / 255) * (f.layer.hmax - f.layer.hmin);
+    for (const hole of holes) if (x > hole.x0 + 2 && x < hole.x1 - 2 && z > hole.z0 + 2 && z < hole.z1 - 2) y = -6;
     pos.set([x, y, z], k * 3);
-    uv.set([i / (W - 1), 1 - j / (H - 1)], k * 2);
+    uv.set([il / (W - 1), 1 - jl / (H - 1)], k * 2);
   }
   const idx: number[] = [];
   for (let j = 0; j < H - 1; j++) for (let i = 0; i < W - 1; i++) {
