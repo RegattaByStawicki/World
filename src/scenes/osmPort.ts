@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { Batcher } from '../objects/batch';
 import { registerPierParts, buildPier, type Berth } from '../objects/pier';
 import { placeYachts, type Seg } from '../objects/fleet';
-import { buildBuilding, facadeTexture, type Facade } from '../objects/building';
+import { buildBuilding, facadeTexture, roofTexture, type Facade } from '../objects/building';
 
 // Porty z danych OSM: pomosty (deski na palach / pływakach), jachty przy pomostach, budynki z prawdziwych obrysów.
 
@@ -56,11 +56,48 @@ function extruded(b: OsmBuilding, H: number, wall: string, facade: Facade, aniso
   }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.computeVertexNormals();
   const walls = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ map: facadeTexture(wall, facade, aniso), roughness: 0.9, side: THREE.DoubleSide }));
-  const shape = new THREE.Shape(pts.map(([x, z]) => new THREE.Vector2(x, -z)));
-  const rg = new THREE.ShapeGeometry(shape); rg.rotateX(-Math.PI / 2); rg.translate(0, 0.9 + H, 0);
-  const roof = new THREE.Mesh(rg, new THREE.MeshStandardMaterial({ color: b.roofColour ?? '#6f7378', roughness: 0.9, side: THREE.DoubleSide }));
+  const rg = b.roof === 'mansard' ? mansardRoof(pts, 0.9 + H, 4.2, 4.5) : (() => {
+    const shape = new THREE.Shape(pts.map(([x, z]) => new THREE.Vector2(x, -z)));
+    const g2 = new THREE.ShapeGeometry(shape); g2.rotateX(-Math.PI / 2); g2.translate(0, 0.9 + H, 0); return g2;
+  })();
+  const roof = new THREE.Mesh(rg, b.roof === 'mansard'
+    ? new THREE.MeshStandardMaterial({ map: roofTexture(b.roofColour ?? '#a9533c', true, aniso), roughness: 0.85, side: THREE.DoubleSide })
+    : new THREE.MeshStandardMaterial({ color: b.roofColour ?? '#6f7378', roughness: 0.9, side: THREE.DoubleSide }));
   walls.castShadow = roof.castShadow = true; walls.receiveShadow = roof.receiveShadow = true;
   const grp = new THREE.Group(); grp.add(walls, roof); return grp;
+}
+
+/** Dach mansardowy/czterospadowy wzdłuż dowolnego obrysu: połać od krawędzi do obrysu wsuniętego o d, na wysokości +h, płaski szczyt. */
+export function mansardRoof(pts: [number, number][], y: number, d: number, h: number) {
+  let P = pts.slice();
+  let s2 = 0; for (let i = 0; i < P.length; i++) { const a = P[i], c = P[(i + 1) % P.length]; s2 += a[0] * c[1] - c[0] * a[1]; }
+  if (s2 < 0) P = P.reverse();            // jednakowa orientacja (w układzie x,z)
+  const n = P.length, inner: [number, number][] = [];
+  for (let i = 0; i < n; i++) {
+    const p0 = P[(i - 1 + n) % n], p1 = P[i], p2 = P[(i + 1) % n];
+    const e1 = [p1[0] - p0[0], p1[1] - p0[1]], e2 = [p2[0] - p1[0], p2[1] - p1[1]];
+    const l1 = Math.hypot(e1[0], e1[1]) || 1, l2 = Math.hypot(e2[0], e2[1]) || 1;
+    // normalne do wnętrza (dla orientacji dodatniej: (-dz, dx))
+    const n1 = [-e1[1] / l1, e1[0] / l1], n2 = [-e2[1] / l2, e2[0] / l2];
+    let bx = n1[0] + n2[0], bz = n1[1] + n2[1]; const bl = Math.hypot(bx, bz) || 1; bx /= bl; bz /= bl;
+    const cos = Math.max(0.35, bx * n1[0] + bz * n1[1]);
+    const m = Math.min(d / cos, d * 2);
+    inner.push([p1[0] + bx * m, p1[1] + bz * m]);
+  }
+  const pos: number[] = [], uv: number[] = [];
+  for (let i = 0; i < n; i++) {
+    const a = P[i], c = P[(i + 1) % n], ai = inner[i], ci = inner[(i + 1) % n];
+    const L = Math.hypot(c[0] - a[0], c[1] - a[1]) / 3;
+    pos.push(a[0], y, a[1], c[0], y, c[1], ci[0], y + h, ci[1], a[0], y, a[1], ci[0], y + h, ci[1], ai[0], y + h, ai[1]);
+    uv.push(0, 0, L, 0, L, 2, 0, 0, L, 2, 0, 2);
+  }
+  let tris: number[][] = [];
+  try { tris = THREE.ShapeUtils.triangulateShape(inner.map(([x, z]) => new THREE.Vector2(x, z)), []); } catch { tris = []; }
+  for (const t of tris) for (const k of t) { pos.push(inner[k][0], y + h, inner[k][1]); uv.push(inner[k][0] / 3, inner[k][1] / 3); }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.computeVertexNormals();
+  return g;
 }
 
 export interface Override { at: [number, number]; name: string; wall?: string; roofColour?: string; height?: number; roof?: string }
@@ -102,7 +139,7 @@ export function buildOsmPort(data: { piers: OsmPier[]; buildings: OsmBuilding[];
     const facade: Facade = ['industrial', 'manufacture', 'warehouse', 'service', 'garage', 'garages'].includes(bd.type) ? 'hall' : levels >= 3 || ['retail', 'commercial', 'office'].includes(bd.type) ? 'office' : 'house';
     const o = obb(bd.outer);
     const rectish = area / o.area > 0.86;
-    if (rectish && o.w > 2 && o.d > 2) {
+    if (rectish && o.w > 2 && o.d > 2 && bd.roof !== 'mansard') {
       const pitched = bd.roof ? !['flat'].includes(bd.roof) : area < 420 && levels <= 3 && !['industrial', 'warehouse', 'manufacture', 'retail'].includes(bd.type);
       root.add(buildBuilding({ x: o.cx, z: o.cz, w: o.w, d: o.d, rot: o.rot, floors: levels, floorH: H / levels, roof: pitched ? (bd.roof === 'hipped' ? 'hip' : 'gable') : 'flat',
         roofH: pitched ? Math.min(o.w, o.d) * 0.35 : 0, wall, roofColor: bd.roofColour ?? (pitched ? ROOF_PITCHED[Math.floor(rng() * ROOF_PITCHED.length)] : '#6f7378'), tiles: pitched, facade }, aniso));

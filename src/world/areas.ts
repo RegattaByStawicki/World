@@ -4,6 +4,7 @@ import { QUALITY, type Layer } from '../core/geo';
 import { buildTerrain, sampleHeight, type HeightField } from './terrain';
 import { buildTrees } from './trees';
 import { buildOsmPort, pointInPoly } from '../scenes/osmPort';
+import { WALY_OVERRIDES, insideWaly } from '../scenes/waly';
 
 // Obszary portów ładowane na żądanie (gdy kamera się zbliża) i zwalniane, gdy są daleko.
 
@@ -79,10 +80,10 @@ export class AreaManager {
       const restore = this.punch(meta.extent);
       const entry: Loaded = { meta, field, group, restore, used: performance.now() };
       this.loaded.set(meta.name, entry);  // od teraz heightAt widzi ten obszar
-      const port = buildOsmPort(data as any, { uTime: this.ctx.uTime, aniso: this.ctx.aniso, rng: this.ctx.rng, heightAt: this.ctx.heightAt, motorShare: meta.motorShare });
+      const port = buildOsmPort(data as any, { uTime: this.ctx.uTime, aniso: this.ctx.aniso, rng: this.ctx.rng, heightAt: this.ctx.heightAt, motorShare: meta.motorShare }, undefined, WALY_OVERRIDES);
       group.add(port.group);
       const blds: [number, number][][] = (data as any).buildings.map((b: any) => b.outer);
-      const tr = ((data as any).trees as [number, number, number][]).filter(([x, z]) => this.ctx.heightAt(x, z) > 0.3 && !blds.some((pg) => pointInPoly(x, z, pg)))
+      const tr = ((data as any).trees as [number, number, number][]).filter(([x, z]) => this.ctx.heightAt(x, z) > 0.3 && !insideWaly(x, z) && !blds.some((pg) => pointInPoly(x, z, pg)))
         .slice(0, QUALITY.mobile ? 1200 : 3000);
       group.add(buildTrees(tr, (x, z) => Math.max(this.ctx.heightAt(x, z), 0.5), this.ctx.rng));
       this.scene.add(group);

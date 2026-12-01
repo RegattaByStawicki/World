@@ -57,7 +57,15 @@ def build(cfg, osm):
     bld = nd.binary_dilation(np.asarray(bm) > 127, iterations=8)
     # ortofoto bywa mylone przez cienie lasu: woda z ortofoto liczy się tylko blisko wody z OSM
     near_osm = nd.distance_transform_edt(~osm_w) * sx < 120
-    water = ((closed & near_osm) | osm_w) & ~bld
+    # poza zasięgiem pobranych danych OSM (bbox) nie ma czym potwierdzić wody — tam ufamy samemu ortofoto
+    bS, bW, bN, bE = osm['bbox']
+    xs_ = X0 + (np.arange(W) + 0.5) * sx; zs_ = Z0 + (np.arange(H) + 0.5) * sz
+    lon_ = LON0 + xs_ / MLON; lat_ = LAT0 - zs_ / MLAT
+    no_osm = ~(((lat_ > bS) & (lat_ < bN))[:, None] & ((lon_ > bW) & (lon_ < bE))[None, :])
+    water = ((closed & (near_osm | no_osm)) | osm_w) & ~bld
+    if no_osm.any():   # bez OSM: małe, odcięte „wody” z ortofoto to cienie dróg i dachów
+        lab, n = nd.label(water); sz_ = nd.sum(water, lab, range(1, n + 1)); small = np.zeros(n + 1, bool); small[1:] = sz_ * sx * sz < 5000
+        water &= ~(small[lab] & no_osm)
     # pod statkami z listy (src/data/ships.json) zawsze woda — na ortofoto kadłub wygląda jak ląd
     shp = Image.new('L', (W, H), 0); ds = ImageDraw.Draw(shp)
     for sh in json.load(open(os.path.join(ROOT_DIR, 'src', 'data', 'ships.json'))):

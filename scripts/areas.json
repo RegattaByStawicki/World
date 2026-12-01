@@ -81,5 +81,15 @@
   "z1": -4900,
   "motorShare": 0.5,
   "trees": 0.25
+ },
+ {
+  "name": "podzamcze",
+  "title": "Most Długi i Podzamcze",
+  "x0": -5650,
+  "x1": -4950,
+  "z0": -3100,
+  "z1": -2150,
+  "motorShare": 0.6,
+  "trees": 0.25
  }
 ]

@@ -19,6 +19,7 @@ import { FIXED, portsFromOsm, type Port } from './ports';
 import { buildPins } from './world/pins';
 import { Reeds } from './world/reeds';
 import { buildHarborCranes } from './objects/cranes';
+import { buildWaly, replacedByManualBridge } from './scenes/waly';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const fill = $('loader-fill'), pctEl = $('loader-pct'), txt = $('loader-text');
@@ -160,12 +161,14 @@ async function boot() {
     const cm = (meta as any).city;
     city = new City(scene, cm.tile, cm.tiles, (x, z) => heightAt(x, z));
   }
+  const farLand = buildFarLand(outer);
+  const farPunch: THREE.Mesh[] = farLand.userData.punchable;
   if (meta.areas?.length) {
     areas = new AreaManager(scene, meta.areas, { rng, uTime, aniso: renderer.capabilities.getMaxAnisotropy(), tex, heightAt: (x, z) => heightAt(x, z) },
-      (e) => [regionMesh, ...(lakeMesh ? [lakeMesh] : [])].map((m) => punchHole(m, e)),
+      (e) => [regionMesh, ...(lakeMesh ? [lakeMesh] : []), ...farPunch].map((m) => punchHole(m, e)),
       (name, loaded) => city?.setZoneHidden(name, loaded));
   }
-  scene.add(buildFarLand(outer));
+  scene.add(farLand);
   reeds = new Reeds(scene, uTime, (x, z) => heightAt(x, z));
   progress.set('build', 0.35); await nextFrame();
 
@@ -174,10 +177,11 @@ async function boot() {
   progress.set('build', 0.5); await nextFrame();
   try {
     const br = await fetchWithProgress(dataUrl('bridges.json'), 'json', () => {});
-    scene.add(buildBridges(br, (x, z) => heightAt(x, z)));
+    scene.add(buildBridges(br.filter((b: any) => !replacedByManualBridge(b.pts)), (x, z) => heightAt(x, z)));
   } catch (e) { console.warn('mosty:', e); }
   scene.add(buildShips(SHIPS, uTime));
   scene.add(buildHarborCranes());
+  scene.add(buildWaly(renderer.capabilities.getMaxAnisotropy()));
   try {
     const st = await fetchWithProgress(dataUrl('structures.json'), 'json', () => {});
     if (st.length) scene.add(buildStructures(st, (x, z) => heightAt(x, z), rng));

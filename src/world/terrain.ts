@@ -57,14 +57,24 @@ export function buildFarLand(outer: Layer) {
   const e = outer.extent;
   const mat = new THREE.MeshStandardMaterial({ color: 0x5d6b45, roughness: 1 });
   const grp = new THREE.Group();
-  const add = (x0: number, x1: number, z0: number, z1: number) => {
-    const m = new THREE.Mesh(new THREE.PlaneGeometry(x1 - x0, z1 - z0), mat);
-    m.rotation.x = -Math.PI / 2; m.position.set((x0 + x1) / 2, 0.6, (z0 + z1) / 2); grp.add(m);
+  const punchable: THREE.Mesh[] = [];
+  const add = (x0: number, x1: number, z0: number, z1: number, step = 0) => {
+    if (x1 <= x0 || z1 <= z0) return;
+    const sx = step ? Math.max(1, Math.round((x1 - x0) / step)) : 1, sz = step ? Math.max(1, Math.round((z1 - z0) / step)) : 1;
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(x1 - x0, z1 - z0, sx, sz), mat);
+    m.geometry.rotateX(-Math.PI / 2); m.geometry.translate((x0 + x1) / 2, 0.6, (z0 + z1) / 2);
+    grp.add(m); if (step) punchable.push(m);
   };
   const R = 14000;
   add(-R, R, e.z1 - 1, R);            // południe
-  add(-R, e.x0 + 1, -R, e.z1);        // zachód
+  // zachód: przy śródmieściu gęsta siatka, żeby obszary szczegółowe (np. Most Długi) mogły „wyciąć” w niej rzekę
+  const cx0 = -5700, cz0 = Math.max(-R, -4500), cz1 = Math.min(e.z1, -1500);
+  add(-R, cx0, -R, e.z1);
+  add(cx0, e.x0 + 1, -R, cz0);
+  add(cx0, e.x0 + 1, cz1, e.z1);
+  add(cx0, e.x0 + 1, cz0, cz1, 10);
   add(e.x1 - 1, R, -R, e.z1);         // wschód
   add(-R, R, -R, e.z0 + 1);           // północ
+  grp.userData.punchable = punchable;
   return grp;
 }
