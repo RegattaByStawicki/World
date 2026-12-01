@@ -1,0 +1,30 @@
+name: Dane OSM -> gałąź osm-data
+
+# Pobiera surowe dane OSM (Overpass) i zapisuje je na gałęzi osm-data,
+# skąd skrypty przygotowania danych biorą je bez dostępu do Overpass.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node scripts/fetch_osm.mjs
+      - name: Zapis na gałąź osm-data
+        run: |
+          mkdir -p /tmp/osm && cp public/data/osm.json /tmp/osm/
+          gzip -9 -k /tmp/osm/osm.json && rm /tmp/osm/osm.json
+          cd /tmp/osm
+          git init -q -b osm-data
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          echo "Surowe dane OSM dla Dąbia — © OpenStreetMap contributors (ODbL). Wygenerowano $(date -u +%FT%TZ)." > README.md
+          git add -A && git commit -q -m "Dane OSM $(date -u +%F)"
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" osm-data
