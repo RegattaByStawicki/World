@@ -18,6 +18,7 @@ import { mulberry32 } from './objects/batch';
 import { FIXED, portsFromOsm, type Port } from './ports';
 import { buildPins } from './world/pins';
 import { Reeds } from './world/reeds';
+import { buildHarborCranes } from './objects/cranes';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const fill = $('loader-fill'), pctEl = $('loader-pct'), txt = $('loader-text');
@@ -176,6 +177,7 @@ async function boot() {
     scene.add(buildBridges(br, (x, z) => heightAt(x, z)));
   } catch (e) { console.warn('mosty:', e); }
   scene.add(buildShips(SHIPS, uTime));
+  scene.add(buildHarborCranes());
   try {
     const st = await fetchWithProgress(dataUrl('structures.json'), 'json', () => {});
     if (st.length) scene.add(buildStructures(st, (x, z) => heightAt(x, z), rng));

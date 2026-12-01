@@ -91,15 +91,20 @@ def main():
         if lu['kind'] in ('beach', 'residential', 'industrial', 'cemetery') and len(lu['outer']) > 2:
             de.polygon([px(q) for q in lu['outer']], fill=255)
     excl = np.asarray(ex) > 127
+    ind = Image.new('L', (w, h), 0); di = ImageDraw.Draw(ind)
+    for lu in osm['landuse']:
+        if lu['kind'] == 'industrial' and len(lu['outer']) > 2: di.polygon([px(q) for q in lu['outer']], fill=255)
+    for pr in osm['piers']:
+        if pr['kind'] == 'quay' and len(pr['pts']) > 1: di.line([px(q) for q in pr['pts']], fill=255, width=lw(6))
     # mariny z OSM: wokół punktu mariny szuwar rzadszy (tam zwykle beton i pomosty)
     marina_pts = [px(m['at']) for m in osm['marinas']]
 
     # --- klasyfikacja ortofoto ---
-    a = img.astype(np.float32)
-    r_, g_, b_ = a[..., 0], a[..., 1], a[..., 2]
+    r_, g_, b_ = (img[..., k].astype(np.float32) for k in range(3))
     luma = 0.3 * r_ + 0.59 * g_ + 0.11 * b_
     exg = nd.uniform_filter(2 * g_ - r_ - b_, 3)
     lum3 = nd.uniform_filter(luma, 3)
+    del r_, g_, b_
     var = nd.uniform_filter(luma**2, 7) - nd.uniform_filter(luma, 7)**2
     # otwarta woda: ciemna i gładka (trzcinowisko na wodzie jest jaśniejsze i ma fakturę)
     open_w = (lum3 < 74) & (var < 35) & (exg < 14)
@@ -109,16 +114,26 @@ def main():
     veg = (exg > 9) & (lum3 > 45) & (lum3 < 140)
     trees = (lum3 < 70) & (var > 90) & ~water
 
-    dist_land = nd.distance_transform_edt(water) * mx       # w wodzie: odległość do brzegu
-    dist_water = nd.distance_transform_edt(~water) * mx     # na lądzie: odległość do wody
+    dist_land = (nd.distance_transform_edt(water) * mx).astype(np.float32)       # w wodzie: odległość do brzegu
+    dist_water = (nd.distance_transform_edt(~water) * mx).astype(np.float32)     # na lądzie: odległość do wody
     # w wodzie: wszystko, co nie jest otwartą wodą, do 70 m od brzegu (trzcinowiska wchodzą daleko w jezioro)
     # (łodzie i pomosty są jasne — odsuwamy się od nich; trzcinowisko to zwarty płat, nie pojedyncze plamki)
     bare_d = nd.binary_dilation(bare, iterations=3)
     solid = nd.uniform_filter((~open_w).astype(np.float32), 9) > 0.7
-    in_w = water & (dist_land < 70) & ~open_w & ~bare_d & solid
+    # lokalny poziom jasności otwartej wody (w mieście rzeka bywa jaśniejsza/mętna) — trzcinowisko musi być wyraźnie jaśniejsze
+    ref_m = (water & (dist_land > 35)).astype(np.float32)
+    small = lambda a: np.asarray(Image.fromarray(a).resize((w // 8, h // 8), Image.BILINEAR))
+    big = lambda a: np.asarray(Image.fromarray(a.astype(np.float32)).resize((w, h), Image.BILINEAR))
+    num = nd.gaussian_filter(small((lum3 * ref_m).astype(np.float32)), 12); den = nd.gaussian_filter(small(ref_m), 12)
+    ref = big(num / np.maximum(den, 1e-3)); ref = np.where(big(den) > 0.02, ref, 60)
+    lighter = (lum3 > ref + 16) & ((var > 25) | (exg > 10))
+    in_w = water & (dist_land < 70) & ~open_w & ~bare_d & solid & lighter
     # na lądzie: zieleń do 12 m od wody
     on_l = ~water & (dist_water < 12) & veg & ~trees & ~bare
-    cand = (in_w | on_l) & ~nd.binary_dilation(excl, iterations=3)
+    ind_s = np.asarray(ind.resize((w // 4, h // 4), Image.NEAREST)) > 127                 # nabrzeża portu i stoczni: 60 m wolne
+    industrial = np.asarray(Image.fromarray((nd.distance_transform_edt(~ind_s) * mx * 4 < 60).astype(np.uint8) * 255).resize((w, h), Image.NEAREST)) > 127
+    del ind, ind_s
+    cand = (in_w | on_l) & ~nd.binary_dilation(excl, iterations=3) & ~industrial
     cand = nd.binary_opening(cand, iterations=1)
     # trzcina zawsze rośnie przy wodzie: ląd tylko gdy w zasięgu 14 m jest otwarta woda
     near_wet = nd.binary_dilation(open_w & water, iterations=int(14 / mx))
@@ -174,7 +189,7 @@ def main():
     # podgląd kontrolny (nie trafia do repo)
     if os.environ.get('PREVIEW'):
         for name, (cx, cz, half) in {'dabie': (1950, -800, 700), 'lubczyna': (4380, -11900, 650), 'cz': (0, -60, 400),
-                                     'regalica': (-1900, 200, 700), 'wyspy': (500, -2500, 900)}.items():
+                                     'regalica': (-1900, 200, 700), 'wyspy': (500, -2500, 900), 'port': (-3500, -4300, 900)}.items():
             c0, c1 = int((cx - half - x0) / mx), int((cx + half - x0) / mx)
             r0, r1 = max(0, int((cz - half - z0) / mz)), int((cz + half - z0) / mz)
             c0 = max(0, c0)
