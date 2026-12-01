@@ -6,7 +6,7 @@ import { buildBuilding, facadeTexture, type Facade } from '../objects/building';
 
 // Porty z danych OSM: pomosty (deski na palach / pływakach), jachty przy pomostach, budynki z prawdziwych obrysów.
 
-export interface OsmPier { pts: [number, number][]; floating: boolean; width?: number; name?: string }
+export interface OsmPier { pts: [number, number][]; floating: boolean; width?: number; name?: string; spacing?: number }
 export interface OsmBuilding { outer: [number, number][]; levels?: number; height?: number; type: string; roof?: string; colour?: string; roofColour?: string }
 export interface PortCtx { uTime: { value: number }; aniso: number; rng: () => number; heightAt: (x: number, z: number) => number }
 
@@ -80,7 +80,7 @@ export function buildOsmPort(data: { piers: OsmPier[]; buildings: OsmBuilding[];
       let wet = 0; for (let k = 0; k <= 10; k++) if (isWater(a[0] + (c[0] - a[0]) * k / 10, a[1] + (c[1] - a[1]) * k / 10)) wet++;
       if (wet < 4) continue;
       segs.push({ a, b: c, width });
-      berths.push(...buildPier(b, { a, b: c, width, type: p.floating ? 'floating' : 'fixed', slots: { left: true, right: true, skipStart: 1.5, skipEnd: 1 } }, rng));
+      berths.push(...buildPier(b, { a, b: c, width, type: p.floating ? 'floating' : 'fixed', slots: { left: true, right: true, skipStart: 1.5, skipEnd: 1, spacing: p.spacing ?? undefined } }, rng));
     }
   }
   root.add(b.build());

@@ -65,6 +65,20 @@ def build(cfg, osm):
     inb = lambda q: X0 < q[0] < X1 and Z0 < q[1] < Z1
     piers = [{'pts': p['pts'], 'floating': bool(p.get('floating')), 'width': p.get('width'), 'name': p.get('name')}
              for p in osm['piers'] if p['kind'] == 'pier' and not p['area'] and any(inb(q) for q in p['pts'])]
+    # pomosty odrysowane ręcznie (scripts/manual_piers.json)
+    import math as _m
+    manual = json.load(open(os.path.join(os.path.dirname(__file__), 'manual_piers.json'))).get(name, [])
+    for mp in manual:
+        if 'canal' in mp:
+            c = mp['canal']
+            for side in (1, -1):
+                pts = []
+                for i, (x, z) in enumerate(c):
+                    pa, pb = c[max(0, i - 1)], c[min(len(c) - 1, i + 1)]
+                    dx, dz = pb[0] - pa[0], pb[1] - pa[1]; L = _m.hypot(dx, dz) or 1
+                    pts.append([round(x - dz / L * mp['offset'] * side, 1), round(z + dx / L * mp['offset'] * side, 1)])
+                piers.append({'pts': pts, 'floating': False, 'width': mp['width'], 'name': mp['name'], 'spacing': mp.get('spacing')})
+        else: piers.append({'pts': mp['pts'], 'floating': mp.get('floating', False), 'width': mp.get('width'), 'name': mp.get('name')})
     blds = [{'outer': b['outer'], 'levels': b.get('levels'), 'height': b.get('height'), 'type': b['type'], 'roof': b.get('roof'),
              'colour': b.get('colour'), 'roofColour': b.get('roofColour')} for b in osm['buildings'] if inb(b['outer'][0])]
     tr = trees(a, water, E, 26, 3000)
@@ -73,13 +87,15 @@ def build(cfg, osm):
     gx = lambda q: ((q[0] - X0) / GRID, (q[1] - Z0) / GRID)
     dist_land = nd.distance_transform_edt(wm)            # komórki wody: odległość do lądu
     gzz, gxx = np.gradient(nd.gaussian_filter(dist_land.astype(np.float32), 1.0))
+    has_canal = any('canal' in mp for mp in manual)
     for m in osm['marinas']:
-        if not inb(m['at']): continue
+        if not inb(m['at']) or has_canal: continue
         mm = Image.new('L', (gw, gh), 0); dm = ImageDraw.Draw(mm)
-        if m.get('outline') and len(m['outline']) > 2: dm.polygon([gx(q) for q in m['outline']], fill=255)
-        else: cx, cz = gx(m['at']); r = 60 / GRID; dm.ellipse([cx - r, cz - r, cx + r, cz + r], fill=255)
+        if not (m.get('outline') and len(m['outline']) > 2): continue   # bez obrysu nie zgadujemy (łodzie stałyby na dzikim brzegu)
+        dm.polygon([gx(q) for q in m['outline']], fill=255)
         inside = np.asarray(mm) > 127
-        edge = wm & inside & (dist_land <= 1.01)
+        basin = nd.maximum_filter(dist_land, size=61) < 25   # w promieniu ~60 m woda nie szersza niż ~100 m (basen, nie rzeka)
+        edge = wm & inside & (dist_land <= 1.01) & basin
         ys, xs = np.nonzero(edge); taken = []
         for k in np.argsort(xs * 7919 + ys):
             x, z = X0 + (xs[k] + .5) * GRID, Z0 + (ys[k] + .5) * GRID

@@ -92,6 +92,28 @@ def main():
     lo, hi = -4.0, 4.0
     Image.fromarray(np.clip((h - lo) / (hi - lo) * 255, 0, 255).astype(np.uint8)).save(os.path.join(OUT, 'lake_height.png'), optimize=True)
 
+    # --- mosty nad wodą (drogi i tory z bridge=yes) ---
+    BW = {'motorway': 13, 'trunk': 12, 'primary': 12, 'secondary': 10, 'tertiary': 8, 'unclassified': 7, 'residential': 7, 'service': 5,
+          'footway': 3, 'cycleway': 3.5, 'path': 2.5, 'pedestrian': 4, 'track': 4}
+    BH = {'motorway': 11, 'trunk': 10, 'primary': 7, 'secondary': 6.5, 'tertiary': 6}
+    bridges = []
+    def wet_frac(pts):
+        n = w = 0
+        for i in range(len(pts) - 1):
+            for k in range(6):
+                x = pts[i][0] + (pts[i + 1][0] - pts[i][0]) * k / 6; z = pts[i][1] + (pts[i + 1][1] - pts[i][1]) * k / 6
+                c, r = int((x - ext['x0']) / TEX_M), int((z - ext['z0']) / TEX_M); n += 1
+                if 0 <= c < tw and 0 <= r < th and water[r, c]: w += 1
+        return w / max(n, 1)
+    for r in osm['roads']:
+        if r.get('bridge') and len(r['pts']) > 1 and r['kind'] in BW and wet_frac(r['pts']) > 0.2:
+            bridges.append({'pts': r['pts'], 'kind': r['kind'], 'width': r.get('width') or BW[r['kind']], 'deck': BH.get(r['kind'], 4.0), 'name': r.get('name')})
+    for r in osm['rail']:
+        if r.get('bridge') and len(r['pts']) > 1 and wet_frac(r['pts']) > 0.2:
+            bridges.append({'pts': r['pts'], 'kind': 'rail', 'width': 6, 'deck': 6.5})
+    json.dump(bridges, open(os.path.join(OUT, 'bridges.json'), 'w'), separators=(',', ':'))
+    print('mosty nad wodą:', len(bridges), sorted({b.get('name') or b['kind'] for b in bridges})[:20])
+
     meta_f = os.path.join(OUT, 'world.json'); meta = json.load(open(meta_f))
     # --- poprawka heightmapy okolicy (ortofoto 8 m): baseny marin z OSM to woda ---
     R = meta['region']; re = R['extent']; rw, rh = R['grid']

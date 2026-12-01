@@ -9,6 +9,7 @@ import { buildTrees } from './world/trees';
 import { buildCentrum, footprints, insideRect } from './scenes/centrum';
 import { buildOsmPort, pointInPoly } from './scenes/osmPort';
 import { AreaManager, punchHole } from './world/areas';
+import { buildBridges } from './world/bridges';
 import { buildLandmarks, LANDMARK_RECTS, OSM_OVERRIDES, OSM_REPLACED } from './scenes/landmarks';
 import { mulberry32 } from './objects/batch';
 import { FIXED, portsFromOsm, type Port } from './ports';
@@ -156,6 +157,11 @@ async function boot() {
 
   centrum = buildCentrum({ uTime, aniso: renderer.capabilities.getMaxAnisotropy(), rng, heightAt });
   scene.add(centrum.group);
+  progress.set('build', 0.5); await nextFrame();
+  try {
+    const br = await fetchWithProgress(dataUrl('bridges.json'), 'json', () => {});
+    scene.add(buildBridges(br, (x, z) => heightAt(x, z)));
+  } catch (e) { console.warn('mosty:', e); }
   progress.set('build', 0.55); await nextFrame();
   let westBuildings: [number, number][][] = [];
   if (westOsm) {

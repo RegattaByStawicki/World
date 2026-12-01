@@ -1,0 +1,135 @@
+{
+ "_opis": "Pomosty odrysowane ręcznie z ortofotomapy GUGiK tam, gdzie brakuje ich w OSM. Metry lokalne (x=wschód, z=południe).",
+ "ludowa": [
+  {
+   "name": "Przystań Ludowa",
+   "pts": [
+    [
+     -3317,
+     -5943
+    ],
+    [
+     -3275,
+     -5928
+    ]
+   ],
+   "width": 3.0,
+   "floating": false
+  }
+ ],
+ "goclaw": [
+  {
+   "name": "Gocław pomost pływający",
+   "pts": [
+    [
+     -2042,
+     -8680
+    ],
+    [
+     -1970,
+     -8683
+    ]
+   ],
+   "width": 2.4,
+   "floating": true
+  },
+  {
+   "name": "Gocław kładka zachodnia",
+   "pts": [
+    [
+     -2047,
+     -8672
+    ],
+    [
+     -2064,
+     -8645
+    ]
+   ],
+   "width": 2.0,
+   "floating": false
+  }
+ ],
+ "stolczyn": [
+  {
+   "name": "Stołczyn pomost 1",
+   "pts": [
+    [
+     -1398,
+     -9928
+    ],
+    [
+     -1383,
+     -9924
+    ]
+   ],
+   "width": 1.5,
+   "floating": false
+  },
+  {
+   "name": "Stołczyn pomost 2",
+   "pts": [
+    [
+     -1398,
+     -9910
+    ],
+    [
+     -1385,
+     -9909
+    ]
+   ],
+   "width": 1.5,
+   "floating": false
+  },
+  {
+   "name": "Stołczyn pomost 3",
+   "pts": [
+    [
+     -1399,
+     -9888
+    ],
+    [
+     -1398,
+     -9872
+    ]
+   ],
+   "width": 2.0,
+   "floating": false
+  },
+  {
+   "name": "Fosfan pomost L",
+   "pts": [
+    [
+     -1374,
+     -10047
+    ],
+    [
+     -1374,
+     -10034
+    ],
+    [
+     -1387,
+     -10035
+    ]
+   ],
+   "width": 1.8,
+   "floating": false
+  },
+  {
+   "name": "Fosfan pomost pływający",
+   "pts": [
+    [
+     -1377,
+     -10046
+    ],
+    [
+     -1366,
+     -10049
+    ]
+   ],
+   "width": 2.0,
+   "floating": true
+  }
+ ],
+ "regalica": [],
+ "_regalica": "Kanał Nad Regalicą: łodzie stoją przy brzegach kanału — miejsca liczone automatycznie z obrysu przystani (OSM) i maski wody."
+}
