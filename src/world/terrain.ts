@@ -25,7 +25,9 @@ export function buildTerrain(f: HeightField, ortho: THREE.Texture, hole?: { x0: 
   for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
     const k = j * W + i;
     const x = e.x0 + (i / (W - 1)) * (e.x1 - e.x0), z = e.z0 + (j / (H - 1)) * (e.z1 - e.z0);
-    let y = f.layer.hmin + (f.data[k] / 255) * (f.layer.hmax - f.layer.hmin);
+    // brzegi heightmapy bywają zafałszowane (morfologia przy krawędzi obrazu) — bierzemy wartość z wnętrza
+    const ii = Math.min(Math.max(i, 3), W - 4), jj = Math.min(Math.max(j, 3), H - 4);
+    let y = f.layer.hmin + (f.data[jj * W + ii] / 255) * (f.layer.hmax - f.layer.hmin);
     if (hole && x > hole.x0 + 2 && x < hole.x1 - 2 && z > hole.z0 + 2 && z < hole.z1 - 2) y = -6;
     pos.set([x, y, z], k * 3);
     uv.set([i / (W - 1), 1 - j / (H - 1)], k * 2);
@@ -49,8 +51,8 @@ export function buildTerrain(f: HeightField, ortho: THREE.Texture, hole?: { x0: 
 }
 
 /** Daleki ląd poza zasięgiem danych (żeby horyzont nie kończył się w próżni). */
-export function buildFarLand(region: Layer) {
-  const e = region.extent;
+export function buildFarLand(outer: Layer) {
+  const e = outer.extent;
   const mat = new THREE.MeshStandardMaterial({ color: 0x5d6b45, roughness: 1 });
   const grp = new THREE.Group();
   const add = (x0: number, x1: number, z0: number, z1: number) => {
@@ -58,7 +60,9 @@ export function buildFarLand(region: Layer) {
     m.rotation.x = -Math.PI / 2; m.position.set((x0 + x1) / 2, 0.6, (z0 + z1) / 2); grp.add(m);
   };
   const R = 14000;
-  add(-R, R, e.z1 - 1, R);            // południe (miasto, lądy)
-  add(-R, e.x0 + 1, -R, e.z1);        // zachód (Szczecin lewobrzeżny)
+  add(-R, R, e.z1 - 1, R);            // południe
+  add(-R, e.x0 + 1, -R, e.z1);        // zachód
+  add(e.x1 - 1, R, -R, e.z1);         // wschód
+  add(-R, R, -R, e.z0 + 1);           // północ
   return grp;
 }

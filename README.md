@@ -26,11 +26,17 @@ Start w konkretnym porcie: `…/World/#cz` (lub `#port=cz`) (`cz`, `cz-plac`, `a
 | Źródło | Co | Jak | Status |
 |---|---|---|---|
 | GUGiK ortofotomapa (WMS HighResolution) | tekstura terenu, linia brzegu (maska wody), pozycje drzew | `scripts/prep_showcase.py` | ✅ działa |
-| OpenStreetMap (Overpass) | woda, wyspy, pomosty, mariny, slipy, budynki, drogi, znaki nawigacyjne | `scripts/fetch_osm.mjs` (w Actions) | ⏳ skrypt gotowy, do pierwszego uruchomienia w CI |
+| OpenStreetMap (Overpass) | woda, wyspy, pomosty, mariny, slipy, budynki, drogi, znaki nawigacyjne | workflow „Dane OSM -> gałąź osm-data” → `scripts/prep_osm.py` | ✅ brzeg, wyspy, pokrycie terenu całego Dąbia |
 | GUGiK NMT (WCS) | rzeźba terenu | — | ⏳ do zrobienia w CI |
 | GUGiK budynki 3D LoD2/LoD1 | bryły i dachy | — | ⏳ do zrobienia w CI (paczki z opendata.geoportal.gov.pl) |
 
 Podpisy w grze: **© OpenStreetMap contributors**, **źródło: GUGiK**.
+
+## Odświeżenie danych OSM
+
+1. Actions → „Dane OSM -> gałąź osm-data” → Run workflow (zapisuje `osm.json.gz` na gałęzi `osm-data`)
+2. `git fetch origin osm-data && git show origin/osm-data:osm.json.gz > .cache/osm.json.gz`
+3. `python3 scripts/prep_osm.py` → `public/data/lake_*` + `world.json`
 
 ## Struktura
 

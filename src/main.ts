@@ -35,7 +35,7 @@ camera.position.set(100, 30, -205);
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.target.set(22, 2, -58);
 controls.enableDamping = true; controls.dampingFactor = 0.08;
-controls.maxPolarAngle = Math.PI * 0.485; controls.minDistance = 4; controls.maxDistance = 3800;
+controls.maxPolarAngle = Math.PI * 0.485; controls.minDistance = 4; controls.maxDistance = 14000;
 controls.screenSpacePanning = false; controls.zoomToCursor = true;
 controls.listenToKeyEvents(window);
 controls.keyPanSpeed = 25;
@@ -79,6 +79,7 @@ async function boot() {
   progress.add('czo', 3, 'Ortofotomapa Centrum Żeglarskiego (GUGiK)…');
   progress.add('rgo', 4, 'Ortofotomapa okolicy (GUGiK)…');
   progress.add('h', 1, 'Model terenu…');
+  progress.add('lake', 3, 'Jezioro Dąbie — brzeg i teren (OSM)…');
   progress.add('build', 3, 'Budowanie sceny…');
 
   const meta: WorldMeta = await fetchWithProgress(dataUrl('world.json'), 'json', (f) => progress.set('meta', f));
@@ -90,7 +91,19 @@ async function boot() {
     loadGray(dataUrl('region_height.png'), (f) => { hp[1] = f; hset(); }),
   ]);
   const czF: HeightField = { ...czH, layer: meta.cz }, rgF: HeightField = { ...rgH, layer: meta.region };
-  heightAt = (x, z) => sampleHeight(czF, x, z) ?? sampleHeight(rgF, x, z) ?? (z > meta.region.extent.z1 || x < meta.region.extent.x0 ? 0.6 : -3);
+  // całe Dąbie z OSM (jeśli dane są w buildzie)
+  let lakeF: HeightField | null = null, lakeImg: ImageBitmap | HTMLImageElement | null = null;
+  if (meta.lake) {
+    const lp = [0, 0]; const lset = () => progress.set('lake', (lp[0] * 3 + lp[1]) / 4);
+    const [img, lh] = await Promise.all([
+      loadImage(dataUrl('lake_land.jpg'), (f) => { lp[0] = f; lset(); }),
+      loadGray(dataUrl('lake_height.png'), (f) => { lp[1] = f; lset(); }),
+    ]);
+    lakeImg = img; lakeF = { ...lh, layer: meta.lake };
+  } else progress.set('lake', 1);
+  const outer = meta.lake ?? meta.region;
+  heightAt = (x, z) => sampleHeight(czF, x, z) ?? sampleHeight(rgF, x, z) ?? (lakeF ? sampleHeight(lakeF, x, z) : null)
+    ?? (z > outer.extent.z1 || x < outer.extent.x0 || x > outer.extent.x1 || z < outer.extent.z0 ? 0.6 : -3);
 
   const tex = (img: ImageBitmap | HTMLImageElement) => {
     const t = new THREE.Texture(img as any); t.colorSpace = THREE.SRGBColorSpace;
@@ -102,7 +115,8 @@ async function boot() {
   const czE = meta.cz.extent;
   scene.add(buildTerrain(rgF, tex(rgImg), czE));
   scene.add(buildTerrain(czF, tex(czImg)));
-  scene.add(buildFarLand(meta.region));
+  if (lakeF && lakeImg) scene.add(buildTerrain(lakeF, tex(lakeImg), meta.region.extent));
+  scene.add(buildFarLand(outer));
   progress.set('build', 0.35); await nextFrame();
 
   const rng = mulberry32(20261201);
@@ -115,7 +129,7 @@ async function boot() {
   const inCz = (x: number, z: number) => x > czE.x0 && x < czE.x1 && z > czE.z0 && z < czE.z1;
   const rgTrees = meta.region.trees.filter(([x, z]) => !inCz(x, z) && heightAt(x, z) > 0.3).slice(0, QUALITY.regionTrees);
   scene.add(buildTrees([...czTrees, ...rgTrees], (x, z) => Math.max(heightAt(x, z), 0.5), rng));
-  $('attrib').textContent = meta.attribution.replace('Ortofotomapa: ', 'Ortofotomapa: ');
+  $('attrib').textContent = [meta.osmAttribution, meta.attribution].filter(Boolean).join(' · ');
   progress.set('build', 1);
   await nextFrame();
 
@@ -171,6 +185,12 @@ function frame() {
   const g = Math.max(0, heightAt(camera.position.x, camera.position.z));
   if (camera.position.y < g + 1.6) camera.position.y = g + 1.6;
   sky.position.copy(camera.position);
+  // precyzja głębi: bliska płaszczyzna rośnie z wysokością (z lotu ptaka woda i ląd się nie „gryzą”)
+  const near = THREE.MathUtils.clamp((camera.position.y - g) * 0.02, 0.3, 60);
+  if (Math.abs(near - camera.near) > 0.05) { camera.near = near; camera.updateProjectionMatrix(); }
+  // mgła rzednie z wysokością — z góry widać całe jezioro
+  fog.density = 0.00032 / (1 + Math.max(0, camera.position.y - 40) / 260);
+  water.uniforms.uFogDensity.value = fog.density;
   // cień podąża za punktem obserwacji (skok co 8 m — bez migotania)
   tmp.copy(controls.target); tmp.x = Math.round(tmp.x / 8) * 8; tmp.z = Math.round(tmp.z / 8) * 8; tmp.y = 0;
   sun.target.position.copy(tmp); sun.position.copy(tmp).addScaledVector(sunDir, 600);

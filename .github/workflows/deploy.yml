@@ -30,13 +30,6 @@ jobs:
           cache: npm
       - run: npm ci
 
-      # Dane OSM: pobierane w CI (pełny dostęp do internetu). Błąd nie blokuje wdrożenia —
-      # gra działa na danych zapisanych w repo.
-      - name: Dane OSM (Overpass)
-        if: ${{ inputs.refresh_data || hashFiles('public/data/osm.json') == '' }}
-        continue-on-error: true
-        run: node scripts/fetch_osm.mjs
-
       - name: Ortofoto GUGiK + maska wody + drzewa
         if: ${{ inputs.refresh_data }}
         continue-on-error: true

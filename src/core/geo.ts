@@ -15,7 +15,7 @@ export function toLatLon(x: number, z: number): [number, number] {
 
 export interface Extent { x0: number; x1: number; z0: number; z1: number }
 export interface Layer { extent: Extent; grid: [number, number]; hmin: number; hmax: number; trees: [number, number, number][] }
-export interface WorldMeta { origin: [number, number]; attribution: string; cz: Layer; region: Layer }
+export interface WorldMeta { origin: [number, number]; attribution: string; osmAttribution?: string; cz: Layer; region: Layer; lake?: Layer; marinas?: { name: string; at: [number, number] }[] }
 
 export const QUALITY = (() => {
   const coarse = matchMedia('(pointer: coarse)').matches;
