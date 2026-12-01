@@ -1,0 +1,194 @@
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { Sky } from 'three/addons/objects/Sky.js';
+import { ProgressTracker, dataUrl, fetchWithProgress, loadImage, loadGray, nextFrame } from './core/loader';
+import { QUALITY, toLocal, type WorldMeta } from './core/geo';
+import { buildTerrain, buildFarLand, sampleHeight, type HeightField } from './world/terrain';
+import { buildWater } from './world/water';
+import { buildTrees } from './world/trees';
+import { buildCentrum, footprints, insideRect } from './scenes/centrum';
+import { mulberry32 } from './objects/batch';
+import { PORTS, type Port } from './ports';
+
+const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+const fill = $('loader-fill'), pctEl = $('loader-pct'), txt = $('loader-text');
+const progress = new ProgressTracker((f, label) => {
+  const p = Math.round(f * 100); fill.style.width = p + '%'; pctEl.textContent = p + '%'; txt.textContent = label;
+});
+
+// ---------- renderer / scena ----------
+const renderer = new THREE.WebGLRenderer({ antialias: QUALITY.antialias, powerPreference: 'high-performance' });
+renderer.setPixelRatio(QUALITY.pixelRatio);
+renderer.setSize(innerWidth, innerHeight);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 0.5;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFShadowMap;
+$('app').appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+const fog = new THREE.FogExp2(0xbdd0db, 0.00032);
+scene.fog = fog;
+const camera = new THREE.PerspectiveCamera(52, innerWidth / innerHeight, 0.3, 16000);
+camera.position.set(100, 30, -205);
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.target.set(22, 2, -58);
+controls.enableDamping = true; controls.dampingFactor = 0.08;
+controls.maxPolarAngle = Math.PI * 0.485; controls.minDistance = 4; controls.maxDistance = 3800;
+controls.screenSpacePanning = false; controls.zoomToCursor = true;
+controls.listenToKeyEvents(window);
+controls.keyPanSpeed = 25;
+
+// słońce: późne popołudnie, od zachodu-północnego zachodu
+const sunDir = new THREE.Vector3(-0.72, 0.42, -0.55).normalize();
+const sky = new Sky(); sky.scale.setScalar(10000);
+const su = sky.material.uniforms;
+su.turbidity.value = 5.5; su.rayleigh.value = 1.5; su.mieCoefficient.value = 0.0045; su.mieDirectionalG.value = 0.82;
+su.sunPosition.value.copy(sunDir).multiplyScalar(1000);
+scene.add(sky);
+
+const hemi = new THREE.HemisphereLight(0xcfe3f2, 0x6b6450, 0.55); scene.add(hemi);
+const sun = new THREE.DirectionalLight(0xfff0dc, 2.4);
+sun.castShadow = true;
+sun.shadow.mapSize.set(QUALITY.shadowSize, QUALITY.shadowSize);
+const S = 170; Object.assign(sun.shadow.camera, { left: -S, right: S, top: S, bottom: -S, near: 10, far: 1400 });
+sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.6;
+scene.add(sun, sun.target);
+
+const water = buildWater(sunDir, fog);
+scene.add(water.mesh);
+const uTime = water.uniforms.uTime;
+
+function envFromSky() {
+  const pm = new THREE.PMREMGenerator(renderer);
+  const s2 = new THREE.Scene(); const sk = new Sky(); sk.scale.setScalar(1000);
+  Object.entries(su).forEach(([k, v]) => ((sk.material.uniforms as any)[k].value = (v as any).value));
+  s2.add(sk);
+  scene.environment = pm.fromScene(s2, 0, 0.1, 2000).texture;
+  scene.environmentIntensity = 0.07;
+  pm.dispose();
+}
+
+// ---------- ładowanie ----------
+let heightAt: (x: number, z: number) => number = () => 0;
+let centrum: ReturnType<typeof buildCentrum> | null = null;
+
+async function boot() {
+  progress.add('meta', 1, 'Dane świata…');
+  progress.add('czo', 3, 'Ortofotomapa Centrum Żeglarskiego (GUGiK)…');
+  progress.add('rgo', 4, 'Ortofotomapa okolicy (GUGiK)…');
+  progress.add('h', 1, 'Model terenu…');
+  progress.add('build', 3, 'Budowanie sceny…');
+
+  const meta: WorldMeta = await fetchWithProgress(dataUrl('world.json'), 'json', (f) => progress.set('meta', f));
+  const hp = [0, 0]; const hset = () => progress.set('h', (hp[0] + hp[1]) / 2);
+  const [czImg, rgImg, czH, rgH] = await Promise.all([
+    loadImage(dataUrl('cz_ortho.jpg'), (f) => progress.set('czo', f)),
+    loadImage(dataUrl('region_ortho.jpg'), (f) => progress.set('rgo', f)),
+    loadGray(dataUrl('cz_height.png'), (f) => { hp[0] = f; hset(); }),
+    loadGray(dataUrl('region_height.png'), (f) => { hp[1] = f; hset(); }),
+  ]);
+  const czF: HeightField = { ...czH, layer: meta.cz }, rgF: HeightField = { ...rgH, layer: meta.region };
+  heightAt = (x, z) => sampleHeight(czF, x, z) ?? sampleHeight(rgF, x, z) ?? (z > meta.region.extent.z1 || x < meta.region.extent.x0 ? 0.6 : -3);
+
+  const tex = (img: ImageBitmap | HTMLImageElement) => {
+    const t = new THREE.Texture(img as any); t.colorSpace = THREE.SRGBColorSpace;
+    t.flipY = !(img instanceof ImageBitmap); t.anisotropy = renderer.capabilities.getMaxAnisotropy();
+    t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.needsUpdate = true; return t;
+  };
+  progress.set('build', 0.1); await nextFrame();
+  envFromSky();
+  const czE = meta.cz.extent;
+  scene.add(buildTerrain(rgF, tex(rgImg), czE));
+  scene.add(buildTerrain(czF, tex(czImg)));
+  scene.add(buildFarLand(meta.region));
+  progress.set('build', 0.35); await nextFrame();
+
+  const rng = mulberry32(20261201);
+  centrum = buildCentrum({ uTime, aniso: renderer.capabilities.getMaxAnisotropy(), rng, heightAt });
+  scene.add(centrum.group);
+  progress.set('build', 0.7); await nextFrame();
+
+  const fps = footprints();
+  const czTrees = meta.cz.trees.filter(([x, z]) => heightAt(x, z) > 0.3 && !fps.some((r) => insideRect(x, z, r)));
+  const inCz = (x: number, z: number) => x > czE.x0 && x < czE.x1 && z > czE.z0 && z < czE.z1;
+  const rgTrees = meta.region.trees.filter(([x, z]) => !inCz(x, z) && heightAt(x, z) > 0.3).slice(0, QUALITY.regionTrees);
+  scene.add(buildTrees([...czTrees, ...rgTrees], (x, z) => Math.max(heightAt(x, z), 0.5), rng));
+  $('attrib').textContent = meta.attribution.replace('Ortofotomapa: ', 'Ortofotomapa: ');
+  progress.set('build', 1);
+  await nextFrame();
+
+  renderer.compile(scene, camera);
+  $('loader').classList.add('done');
+  $('hud').hidden = false;
+  setTimeout(() => ($('hint').style.opacity = '0'), 9000);
+  setupPorts();
+  const hp2 = new URLSearchParams(location.hash.slice(1)).get('port') ?? location.hash.slice(1);
+  const start = PORTS.find((p) => p.id === hp2);
+  if (start) { flyTo(start); if (flight) flight.dur = 1; }
+}
+
+// ---------- szybka podróż między portami ----------
+let flight: { t0: number; dur: number; fromP: THREE.Vector3; fromT: THREE.Vector3; toP: THREE.Vector3; toT: THREE.Vector3; arc: number } | null = null;
+
+function flyTo(p: Port) {
+  const [tx, tz] = p.target ?? toLocal(p.lat, p.lon);
+  const toT = new THREE.Vector3(tx, 1, tz);
+  const toP = toT.clone().add(new THREE.Vector3(...p.view));
+  const dist = toT.distanceTo(controls.target);
+  flight = { t0: performance.now(), dur: Math.min(5200, 1600 + dist * 1.4), fromP: camera.position.clone(), fromT: controls.target.clone(), toP, toT, arc: Math.min(900, dist * 0.35) };
+  $('place-name').textContent = p.name; $('place-sub').textContent = p.sub;
+}
+
+function setupPorts() {
+  const panel = $('ports');
+  panel.innerHTML = '';
+  for (const p of PORTS) {
+    const btn = document.createElement('button'); btn.className = 'port'; btn.disabled = !!p.soon;
+    btn.innerHTML = `${p.name}<small>${p.soon ? 'wkrótce · ' : ''}${p.sub}</small>`;
+    btn.onclick = () => { panel.hidden = true; flyTo(p); };
+    panel.appendChild(btn);
+  }
+  $('btn-ports').onclick = () => (panel.hidden = !panel.hidden);
+}
+
+// ---------- pętla ----------
+let last = performance.now();
+const tmp = new THREE.Vector3();
+function frame() {
+  const now = performance.now(); const dt = Math.min((now - last) / 1000, 0.1); last = now;
+  uTime.value += dt;
+  if (flight) {
+    const k = Math.min(1, (performance.now() - flight.t0) / flight.dur);
+    const e = k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2;
+    camera.position.lerpVectors(flight.fromP, flight.toP, e); camera.position.y += Math.sin(Math.PI * e) * flight.arc;
+    controls.target.lerpVectors(flight.fromT, flight.toT, e);
+    if (k >= 1) flight = null;
+  }
+  controls.update();
+  // kamera nie wchodzi pod wodę/teren
+  const g = Math.max(0, heightAt(camera.position.x, camera.position.z));
+  if (camera.position.y < g + 1.6) camera.position.y = g + 1.6;
+  sky.position.copy(camera.position);
+  // cień podąża za punktem obserwacji (skok co 8 m — bez migotania)
+  tmp.copy(controls.target); tmp.x = Math.round(tmp.x / 8) * 8; tmp.z = Math.round(tmp.z / 8) * 8; tmp.y = 0;
+  sun.target.position.copy(tmp); sun.position.copy(tmp).addScaledVector(sunDir, 600);
+  const d = camera.position.distanceTo(controls.target);
+  const Sz = THREE.MathUtils.clamp(d * 1.3, 60, 420);
+  if (Math.abs(sun.shadow.camera.right - Sz) > 10) { Object.assign(sun.shadow.camera, { left: -Sz, right: Sz, top: Sz, bottom: -Sz }); sun.shadow.camera.updateProjectionMatrix(); }
+  centrum?.update(uTime.value);
+  renderer.render(scene, camera);
+  requestAnimationFrame(frame);
+}
+
+function fit() {
+  camera.aspect = innerWidth / innerHeight;
+  camera.fov = camera.aspect < 0.8 ? 68 : 52;   // pion na telefonie — szerszy kadr
+  camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight);
+}
+addEventListener('resize', fit); fit();
+
+boot().then(() => requestAnimationFrame(frame)).catch((e) => { txt.textContent = 'Błąd ładowania: ' + (e?.message ?? e); console.error(e); });
+// pierwsza klatka nieba za ekranem ładowania
+renderer.render(scene, camera);

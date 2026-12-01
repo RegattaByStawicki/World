@@ -1,0 +1,64 @@
+import * as THREE from 'three';
+import type { Layer } from '../core/geo';
+
+export interface HeightField { w: number; h: number; data: Uint8ClampedArray; layer: Layer }
+
+/** Wysokość terenu (m) w punkcie (x,z) z heightmapy — interpolacja dwuliniowa. */
+export function sampleHeight(f: HeightField, x: number, z: number): number | null {
+  const e = f.layer.extent;
+  const u = (x - e.x0) / (e.x1 - e.x0) * (f.w - 1), v = (z - e.z0) / (e.z1 - e.z0) * (f.h - 1);
+  if (u < 0 || v < 0 || u > f.w - 1 || v > f.h - 1) return null;
+  const i = Math.floor(u), j = Math.floor(v), fu = u - i, fv = v - j;
+  const at = (a: number, b: number) => f.data[Math.min(b, f.h - 1) * f.w + Math.min(a, f.w - 1)];
+  const q = (at(i, j) * (1 - fu) + at(i + 1, j) * fu) * (1 - fv) + (at(i, j + 1) * (1 - fu) + at(i + 1, j + 1) * fu) * fv;
+  return f.layer.hmin + (q / 255) * (f.layer.hmax - f.layer.hmin);
+}
+
+/**
+ * Siatka terenu z heightmapy, teksturowana ortofotomapą.
+ * hole: obszar (np. wizytówka o wyższej rozdzielczości), w którym ten teren chowamy pod wodę.
+ */
+export function buildTerrain(f: HeightField, ortho: THREE.Texture, hole?: { x0: number; x1: number; z0: number; z1: number }) {
+  const e = f.layer.extent;
+  const W = f.w, H = f.h;
+  const pos = new Float32Array(W * H * 3), uv = new Float32Array(W * H * 2);
+  for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
+    const k = j * W + i;
+    const x = e.x0 + (i / (W - 1)) * (e.x1 - e.x0), z = e.z0 + (j / (H - 1)) * (e.z1 - e.z0);
+    let y = f.layer.hmin + (f.data[k] / 255) * (f.layer.hmax - f.layer.hmin);
+    if (hole && x > hole.x0 + 2 && x < hole.x1 - 2 && z > hole.z0 + 2 && z < hole.z1 - 2) y = -6;
+    pos.set([x, y, z], k * 3);
+    uv.set([i / (W - 1), 1 - j / (H - 1)], k * 2);
+  }
+  const idx: number[] = [];
+  for (let j = 0; j < H - 1; j++) for (let i = 0; i < W - 1; i++) {
+    const a = j * W + i, b = a + 1, c = a + W, d = c + 1;
+    // pomijamy kwadraty całkowicie pod wodą (oszczędność trójkątów)
+    if (pos[a * 3 + 1] < -1.5 && pos[b * 3 + 1] < -1.5 && pos[c * 3 + 1] < -1.5 && pos[d * 3 + 1] < -1.5) continue;
+    idx.push(a, c, b, b, c, d);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  g.setIndex(idx.length > 65535 ? new THREE.Uint32BufferAttribute(idx, 1) : new THREE.Uint16BufferAttribute(idx, 1));
+  g.computeVertexNormals();
+  const mat = new THREE.MeshStandardMaterial({ map: ortho, roughness: 0.96, metalness: 0 });
+  const mesh = new THREE.Mesh(g, mat);
+  mesh.receiveShadow = true;
+  return mesh;
+}
+
+/** Daleki ląd poza zasięgiem danych (żeby horyzont nie kończył się w próżni). */
+export function buildFarLand(region: Layer) {
+  const e = region.extent;
+  const mat = new THREE.MeshStandardMaterial({ color: 0x5d6b45, roughness: 1 });
+  const grp = new THREE.Group();
+  const add = (x0: number, x1: number, z0: number, z1: number) => {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(x1 - x0, z1 - z0), mat);
+    m.rotation.x = -Math.PI / 2; m.position.set((x0 + x1) / 2, 0.6, (z0 + z1) / 2); grp.add(m);
+  };
+  const R = 14000;
+  add(-R, R, e.z1 - 1, R);            // południe (miasto, lądy)
+  add(-R, e.x0 + 1, -R, e.z1);        // zachód (Szczecin lewobrzeżny)
+  return grp;
+}

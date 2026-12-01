@@ -1,0 +1,64 @@
+name: Build & deploy (GitHub Pages)
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      refresh_data:
+        description: 'Pobierz od nowa dane (OSM Overpass + ortofoto GUGiK)'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+
+      # Dane OSM: pobierane w CI (pełny dostęp do internetu). Błąd nie blokuje wdrożenia —
+      # gra działa na danych zapisanych w repo.
+      - name: Dane OSM (Overpass)
+        if: ${{ inputs.refresh_data || hashFiles('public/data/osm.json') == '' }}
+        continue-on-error: true
+        run: node scripts/fetch_osm.mjs
+
+      - name: Ortofoto GUGiK + maska wody + drzewa
+        if: ${{ inputs.refresh_data }}
+        continue-on-error: true
+        run: |
+          pip install numpy scipy pillow
+          python3 scripts/prep_showcase.py --refetch
+
+      - run: npm run build
+        env:
+          BASE_PATH: /World/
+
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

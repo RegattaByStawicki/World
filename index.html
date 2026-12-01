@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="pl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#0b1d2a" />
+  <title>REGATTA · World — Jezioro Dąbie</title>
+  <link rel="stylesheet" href="./src/style.css" />
+</head>
+<body>
+  <div id="app"></div>
+
+  <div id="loader">
+    <div class="loader-card">
+      <div class="brand">REGATTA <span>· WORLD</span></div>
+      <div class="sub">Jezioro Dąbie · Szczecin · skala 1:1</div>
+      <div class="bar"><div class="fill" id="loader-fill"></div></div>
+      <div class="status"><span id="loader-text">Przygotowanie…</span><span id="loader-pct">0%</span></div>
+    </div>
+  </div>
+
+  <div id="hud" hidden>
+    <div class="top">
+      <div class="title">
+        <div class="place" id="place-name">Centrum Żeglarskie</div>
+        <div class="place-sub" id="place-sub">ul. Przestrzenna, Szczecin-Dąbie</div>
+      </div>
+      <button id="btn-ports" class="btn">⚓ Porty</button>
+    </div>
+    <div id="ports" class="panel" hidden></div>
+    <div class="hint" id="hint">Przeciągnij — obrót · kółko / szczypanie — zoom · prawy przycisk / dwa palce — przesuw</div>
+    <div class="attrib" id="attrib">Ortofotomapa: źródło GUGiK</div>
+  </div>
+
+  <script type="module" src="./src/main.ts"></script>
+</body>
+</html>
