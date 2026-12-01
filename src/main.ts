@@ -2,13 +2,14 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { Sky } from 'three/addons/objects/Sky.js';
 import { ProgressTracker, dataUrl, fetchWithProgress, loadImage, loadGray, nextFrame } from './core/loader';
-import { QUALITY, toLocal, type WorldMeta } from './core/geo';
+import { QUALITY, type WorldMeta } from './core/geo';
 import { buildTerrain, buildFarLand, sampleHeight, type HeightField } from './world/terrain';
 import { buildWater } from './world/water';
 import { buildTrees } from './world/trees';
 import { buildCentrum, footprints, insideRect } from './scenes/centrum';
 import { mulberry32 } from './objects/batch';
-import { PORTS, type Port } from './ports';
+import { FIXED, portsFromOsm, type Port } from './ports';
+import { buildPins } from './world/pins';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const fill = $('loader-fill'), pctEl = $('loader-pct'), txt = $('loader-text');
@@ -73,6 +74,7 @@ function envFromSky() {
 // ---------- ładowanie ----------
 let heightAt: (x: number, z: number) => number = () => 0;
 let centrum: ReturnType<typeof buildCentrum> | null = null;
+let pins: ReturnType<typeof buildPins> | null = null;
 
 async function boot() {
   progress.add('meta', 1, 'Dane świata…');
@@ -130,6 +132,12 @@ async function boot() {
   const rgTrees = meta.region.trees.filter(([x, z]) => !inCz(x, z) && heightAt(x, z) > 0.3).slice(0, QUALITY.regionTrees);
   scene.add(buildTrees([...czTrees, ...rgTrees], (x, z) => Math.max(heightAt(x, z), 0.5), rng));
   $('attrib').textContent = [meta.osmAttribution, meta.attribution].filter(Boolean).join(' · ');
+  if (meta.marinas?.length) {
+    const osmPorts = portsFromOsm(meta.marinas);
+    PORTS = [...FIXED, ...osmPorts.filter((p) => p.group === 'Mariny i przystanie'), ...osmPorts.filter((p) => p.group !== 'Mariny i przystanie')];
+    pins = buildPins(meta.marinas, heightAt);
+    scene.add(pins.group);
+  }
   progress.set('build', 1);
   await nextFrame();
 
@@ -146,9 +154,10 @@ async function boot() {
 // ---------- szybka podróż między portami ----------
 let flight: { t0: number; dur: number; fromP: THREE.Vector3; fromT: THREE.Vector3; toP: THREE.Vector3; toT: THREE.Vector3; arc: number } | null = null;
 
+let PORTS: Port[] = FIXED;
 function flyTo(p: Port) {
-  const [tx, tz] = p.target ?? toLocal(p.lat, p.lon);
-  const toT = new THREE.Vector3(tx, 1, tz);
+  const [tx, tz] = p.target;
+  const toT = new THREE.Vector3(tx, Math.max(0.5, heightAt(tx, tz)), tz);
   const toP = toT.clone().add(new THREE.Vector3(...p.view));
   const dist = toT.distanceTo(controls.target);
   flight = { t0: performance.now(), dur: Math.min(5200, 1600 + dist * 1.4), fromP: camera.position.clone(), fromT: controls.target.clone(), toP, toT, arc: Math.min(900, dist * 0.35) };
@@ -158,9 +167,15 @@ function flyTo(p: Port) {
 function setupPorts() {
   const panel = $('ports');
   panel.innerHTML = '';
+  let group = '';
   for (const p of PORTS) {
-    const btn = document.createElement('button'); btn.className = 'port'; btn.disabled = !!p.soon;
-    btn.innerHTML = `${p.name}<small>${p.soon ? 'wkrótce · ' : ''}${p.sub}</small>`;
+    if (p.group !== group) {
+      group = p.group; const h = document.createElement('div'); h.className = 'port-group'; h.textContent = group; panel.appendChild(h);
+    }
+    const btn = document.createElement('button'); btn.className = 'port';
+    const t = document.createElement('span'); t.textContent = p.name;
+    const sm = document.createElement('small'); sm.textContent = p.sub;
+    btn.append(t, sm);
     btn.onclick = () => { panel.hidden = true; flyTo(p); };
     panel.appendChild(btn);
   }
@@ -198,6 +213,7 @@ function frame() {
   const Sz = THREE.MathUtils.clamp(d * 1.3, 60, 420);
   if (Math.abs(sun.shadow.camera.right - Sz) > 10) { Object.assign(sun.shadow.camera, { left: -Sz, right: Sz, top: Sz, bottom: -Sz }); sun.shadow.camera.updateProjectionMatrix(); }
   centrum?.update(uTime.value);
+  pins?.update(camera);
   renderer.render(scene, camera);
   requestAnimationFrame(frame);
 }

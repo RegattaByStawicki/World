@@ -26,6 +26,9 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--deep);
 .btn:active { transform: scale(.97); }
 .panel { pointer-events: auto; position: absolute; right: max(12px, env(safe-area-inset-right)); top: 64px; width: min(300px, 86vw);
   background: var(--glass); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); border-radius: 16px; padding: 8px; }
+.panel { max-height: min(70vh, 560px); overflow-y: auto; overscroll-behavior: contain; }
+.port-group { font-size: 11px; opacity: .6; padding: 10px 12px 4px; letter-spacing: .06em; }
+.port span { display: block; }
 .port { display: block; width: 100%; text-align: left; border: 0; background: transparent; color: var(--ink); padding: 10px 12px; border-radius: 10px; cursor: pointer; font-size: 15px; }
 .port:hover, .port:focus-visible { background: rgba(255,255,255,.1); outline: none; }
 .port small { display: block; opacity: .65; font-size: 12px; margin-top: 2px; }

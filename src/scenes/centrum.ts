@@ -24,10 +24,10 @@ export const PIERS: (PierSpec & { name: string })[] = [
   { name: 'CZ główka wschodnia', a: [96.6, -67.6], b: [136.7, -67.6], width: 3.0, type: 'fixed', slots: { right: true, spacing: 3.6 } },
   { name: 'CZ ostroga 1', a: [55.4, -26.0], b: [55.4, -38.3], width: 1.5, type: 'fixed', pedestals: false, slots: { left: true, right: true, spacing: 2.8, skipStart: 1 } },
   { name: 'CZ ostroga 2', a: [63.7, -25.2], b: [63.7, -38.3], width: 1.5, type: 'fixed', pedestals: false, slots: { left: true, right: true, spacing: 2.8, skipStart: 1 } },
-  // sąsiednia marina (zachód) — odrysowana orientacyjnie
-  { name: 'Marina W pomost 1', a: [-233.5, -208.3], b: [-59.0, -171.8], width: 2.4, type: 'floating', slots: { left: true, right: true } },
-  { name: 'Marina W pomost 2', a: [-238.5, -168.0], b: [-95.0, -145.9], width: 2.4, type: 'floating', slots: { left: true, right: true } },
-  { name: 'Marina W pomost główny', a: [-246.8, -136.0], b: [-233.5, -208.3], width: 2.2, type: 'fixed', slots: { left: true, right: true, skipStart: 3 } },
+  // basen zachodni Centrum Żeglarskiego (wg obrysu OSM) — odrysowany orientacyjnie
+  { name: 'CZ basen zachodni 1', a: [-233.5, -208.3], b: [-59.0, -171.8], width: 2.4, type: 'floating', slots: { left: true, right: true } },
+  { name: 'CZ basen zachodni 2', a: [-238.5, -168.0], b: [-95.0, -145.9], width: 2.4, type: 'floating', slots: { left: true, right: true } },
+  { name: 'CZ basen zachodni główny', a: [-246.8, -136.0], b: [-233.5, -208.3], width: 2.2, type: 'fixed', slots: { left: true, right: true, skipStart: 3 } },
 ];
 
 // nabrzeże (z przerwą na slip x≈33..47)

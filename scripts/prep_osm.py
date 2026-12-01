@@ -93,8 +93,40 @@ def main():
     Image.fromarray(np.clip((h - lo) / (hi - lo) * 255, 0, 255).astype(np.uint8)).save(os.path.join(OUT, 'lake_height.png'), optimize=True)
 
     meta_f = os.path.join(OUT, 'world.json'); meta = json.load(open(meta_f))
+    # --- poprawka heightmapy okolicy (ortofoto 8 m): baseny marin z OSM to woda ---
+    R = meta['region']; re = R['extent']; rw, rh = R['grid']
+    rf = os.path.join(OUT, 'region_height.png')
+    orig = os.path.join(ROOT, '.cache', 'region_height_auto.png')
+    if not os.path.exists(orig): Image.open(rf).save(orig)
+    rq = np.asarray(Image.open(orig)).astype(np.float32)
+    rhgt = R['hmin'] + rq / 255 * (R['hmax'] - R['hmin'])
+    xs = re['x0'] + np.arange(rw) / (rw - 1) * (re['x1'] - re['x0'])
+    zs = re['z0'] + np.arange(rh) / (rh - 1) * (re['z1'] - re['z0'])
+    ix = np.clip(((xs - ext['x0']) / TEX_M).astype(int), 0, tw - 1); iz = np.clip(((zs - ext['z0']) / TEX_M).astype(int), 0, th - 1)
+    osm_w = water[np.ix_(iz, ix)]
+    osm_land = ~nd.binary_dilation(water, iterations=1)[np.ix_(iz, ix)]
+    rhgt = np.where(osm_w, np.minimum(rhgt, -3.0), rhgt)            # OSM: woda -> woda
+    rhgt = np.where(osm_land & (rhgt < 0), 1.0, rhgt)               # OSM: pewny ląd -> ląd (np. łąki źle uznane za wodę)
+    Image.fromarray(np.clip((rhgt - R['hmin']) / (R['hmax'] - R['hmin']) * 255, 0, 255).astype(np.uint8)).save(rf, optimize=True)
     meta['lake'] = {'extent': ext, 'grid': [gw, gh], 'hmin': lo, 'hmax': hi, 'trees': []}
-    meta['marinas'] = [{'name': m['name'], 'at': m['at']} for m in osm['marinas'] if m.get('name')]
+    # mariny: kierunek do otwartej wody (kamera przy szybkiej podróży staje nad wodą i patrzy na port)
+    open_water = nd.binary_erosion(water, iterations=4)
+    marinas = []
+    for m in osm['marinas']:
+        if not m.get('name'): continue
+        cx, cz = px(m['at'])
+        best, vec = None, (0.0, -1.0)
+        for r in (12, 20, 30, 45, 65):
+            hits = []
+            for k in range(48):
+                a = k / 48 * 2 * math.pi; x, z = int(cx + math.cos(a) * r), int(cz + math.sin(a) * r)
+                if 0 <= x < tw and 0 <= z < th and open_water[z, x]: hits.append(a)
+            if hits:
+                sx, sz = sum(math.cos(a) for a in hits), sum(math.sin(a) for a in hits)
+                n = math.hypot(sx, sz) or 1; vec = (sx / n, sz / n); best = r * TEX_M; break
+        kind = 'zakatek' if m['name'].startswith('Zakątek wodny') else 'marina'
+        marinas.append({'name': m['name'], 'at': m['at'], 'water': [round(vec[0], 3), round(vec[1], 3)], 'dist': best, 'kind': kind, 'operator': m.get('operator')})
+    meta['marinas'] = marinas
     meta['osmAttribution'] = '© OpenStreetMap contributors'
     json.dump(meta, open(meta_f, 'w'), separators=(',', ':'))
     print('lake', tw, th, 'grid', gw, gh, 'water %.1f%%' % (water.mean() * 100), 'marinas', len(meta['marinas']))
