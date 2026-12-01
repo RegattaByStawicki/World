@@ -31,7 +31,7 @@ const ENDS = [...ENDPOINTS, 'https://overpass.private.coffee/api/interpreter'];
 
 async function query(name, body) {
   const q = `[out:json][timeout:180];(${body});out geom qt;`;
-  for (let attempt = 0; attempt < 4; attempt++) {
+  for (let attempt = 0; attempt < 7; attempt++) {
     for (const url of ENDS) {
       try {
         const r = await fetch(url, { method: 'POST', body: 'data=' + encodeURIComponent(q), headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'User-Agent': 'RegattaByStawicki-World/0.1 (github.com/RegattaByStawicki/World)' } });
@@ -39,7 +39,7 @@ async function query(name, body) {
         console.warn(name, url, r.status);
       } catch (e) { console.warn(name, url, e.message); }
     }
-    await new Promise((res) => setTimeout(res, 20000 * (attempt + 1)));
+    await new Promise((res) => setTimeout(res, 30000 * (attempt + 1)));
   }
   throw new Error('Overpass niedostępny: ' + name);
 }
