@@ -18,36 +18,40 @@ const MLON = 111412.84 * Math.cos(p) - 93.5 * Math.cos(3 * p) + 0.118 * Math.cos
 const loc = (lat, lon) => [Math.round((lon - LON0) * MLON * 10) / 10, Math.round(-(lat - LAT0) * MLAT * 10) / 10];
 
 const b = BBOX.join(',');
-const query = `[out:json][timeout:180];
-(
-  nwr["natural"="water"](${b});
-  nwr["waterway"~"riverbank|river|canal|dock"](${b});
-  nwr["place"~"island|islet"](${b});
-  nwr["man_made"~"pier|breakwater|groyne|quay"](${b});
-  nwr["leisure"~"marina|slipway"](${b});
-  nwr["building"](${b});
-  way["highway"](${b});
-  way["railway"="rail"](${b});
-  nwr["landuse"~"forest|grass|meadow|residential|industrial|allotments"](${b});
-  nwr["natural"~"wood|wetland|scrub|beach"](${b});
-  node["natural"="tree"](${b});
-  nwr["seamark:type"](${b});
-  way["bridge"="yes"](${b});
-);
-out geom qt;`;
+// kilka mniejszych zapytań zamiast jednego dużego (Overpass bywa przeciążony)
+const GROUPS = {
+  woda: `nwr["natural"="water"](${b}); nwr["waterway"~"riverbank|river|canal|dock"](${b}); nwr["place"~"island|islet"](${b});`,
+  porty: `nwr["man_made"~"pier|breakwater|groyne|quay"](${b}); nwr["leisure"~"marina|slipway"](${b}); nwr["seamark:type"](${b}); way["bridge"="yes"](${b});`,
+  teren: `nwr["landuse"~"forest|grass|meadow|residential|industrial|allotments"](${b}); nwr["natural"~"wood|wetland|scrub|beach"](${b});`,
+  drogi: `way["highway"](${b}); way["railway"="rail"](${b});`,
+  budynki: `nwr["building"](${b});`,
+  drzewa: `node["natural"="tree"](${b});`,
+};
+const ENDS = [...ENDPOINTS, 'https://overpass.private.coffee/api/interpreter'];
+
+async function query(name, body) {
+  const q = `[out:json][timeout:180];(${body});out geom qt;`;
+  for (let attempt = 0; attempt < 4; attempt++) {
+    for (const url of ENDS) {
+      try {
+        const r = await fetch(url, { method: 'POST', body: 'data=' + encodeURIComponent(q), headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'User-Agent': 'RegattaByStawicki-World/0.1 (github.com/RegattaByStawicki/World)' } });
+        if (r.ok) { const j = await r.json(); console.log(name, url, j.elements.length); return j.elements; }
+        console.warn(name, url, r.status);
+      } catch (e) { console.warn(name, url, e.message); }
+    }
+    await new Promise((res) => setTimeout(res, 20000 * (attempt + 1)));
+  }
+  throw new Error('Overpass niedostępny: ' + name);
+}
 
 async function overpass() {
-  for (const url of ENDPOINTS) {
-    for (let attempt = 0; attempt < 3; attempt++) {
-      try {
-        const r = await fetch(url, { method: 'POST', body: 'data=' + encodeURIComponent(query), headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'User-Agent': 'RegattaByStawicki-World/0.1 (github.com/RegattaByStawicki/World)' } });
-        if (r.ok) return await r.json();
-        console.warn(url, r.status);
-      } catch (e) { console.warn(url, e.message); }
-      await new Promise((res) => setTimeout(res, 15000 * (attempt + 1)));
+  const seen = new Set(), elements = [];
+  for (const [name, body] of Object.entries(GROUPS)) {
+    for (const el of await query(name, body)) {
+      const k = el.type + el.id; if (!seen.has(k)) { seen.add(k); elements.push(el); }
     }
   }
-  throw new Error('Overpass niedostępny');
+  return { elements };
 }
 
 // sklejanie odcinków relacji w pierścienie
