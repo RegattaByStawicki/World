@@ -18,6 +18,8 @@ export const FIXED: Port[] = [
   { id: 'port-szczecin', group: 'Szczecin', name: 'Port — nabrzeża', sub: 'magazyny, statki, dźwigi', target: [-3500, -4000], view: [380, 150, 260] },
   { id: 'stocznia', group: 'Szczecin', name: 'Stocznia — Wulkan i Gryfia', sub: 'tankowiec, masowce', target: [-3500, -5560], view: [260, 55, -60] },
   { id: 'dabie', group: 'Jezioro', name: 'Jezioro Dąbie', sub: 'otwarta woda', target: [981, -890], view: [-260, 140, 380] },
+  { id: 'szuwary-dabie', group: 'Jezioro', name: 'Szuwary przy Marinie Dąbie', sub: 'trzciny na cyplu, z wody', target: [2010, -1215], view: [-50, 1.5, 65] },
+  { id: 'szuwary-lubczyna', group: 'Jezioro', name: 'Szuwary przy Lubczynie', sub: 'trzcinowiska na wschodnim brzegu', target: [4290, -11650], view: [-120, 1.5, -50] },
   { id: 'panorama', group: 'Jezioro', name: 'Całe Dąbie z lotu ptaka', sub: 'Małe i Duże Dąbie · OSM', target: [2310, -5070], view: [-2600, 5200, 6200] },
 ];
 

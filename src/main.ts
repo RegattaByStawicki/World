@@ -17,6 +17,7 @@ import { buildLandmarks, LANDMARK_RECTS, OSM_OVERRIDES, OSM_REPLACED } from './s
 import { mulberry32 } from './objects/batch';
 import { FIXED, portsFromOsm, type Port } from './ports';
 import { buildPins } from './world/pins';
+import { Reeds } from './world/reeds';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const fill = $('loader-fill'), pctEl = $('loader-pct'), txt = $('loader-text');
@@ -85,6 +86,7 @@ let centrum: ReturnType<typeof buildCentrum> | null = null;
 let pins: ReturnType<typeof buildPins> | null = null;
 let areas: AreaManager | null = null;
 let city: City | null = null;
+let reeds: Reeds | null = null;
 
 async function boot() {
   progress.add('meta', 1, 'Dane świata…');
@@ -163,6 +165,7 @@ async function boot() {
       (name, loaded) => city?.setZoneHidden(name, loaded));
   }
   scene.add(buildFarLand(outer));
+  reeds = new Reeds(scene, uTime, (x, z) => heightAt(x, z));
   progress.set('build', 0.35); await nextFrame();
 
   centrum = buildCentrum({ uTime, aniso: renderer.capabilities.getMaxAnisotropy(), rng, heightAt });
@@ -284,6 +287,7 @@ function frame() {
   pins?.update(camera);
   areas?.update(controls.target, camera.position.y);
   city?.update(controls.target, camera.position.y);
+  reeds?.update(controls.target, camera.position.y);
   renderer.render(scene, camera);
   requestAnimationFrame(frame);
 }
