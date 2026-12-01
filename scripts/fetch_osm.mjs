@@ -8,7 +8,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const OUT = join(dirname(fileURLToPath(import.meta.url)), '..', 'public', 'data', 'osm.json');
-const BBOX = [53.37, 14.56, 53.51, 14.80]; // S, W, N, E — Małe + Duże Dąbie z brzegami
+const BBOX = [53.37, 14.50, 53.51, 14.80]; // S, W, N, E — Dąbie + śródmieście, port i stocznie
 const ENDPOINTS = ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter'];
 
 // ta sama projekcja co src/core/geo.ts
@@ -21,7 +21,7 @@ const b = BBOX.join(',');
 // kilka mniejszych zapytań zamiast jednego dużego (Overpass bywa przeciążony)
 const GROUPS = {
   woda: `nwr["natural"="water"](${b}); nwr["waterway"~"riverbank|river|canal|dock"](${b}); nwr["place"~"island|islet"](${b});`,
-  porty: `nwr["man_made"~"pier|breakwater|groyne|quay"](${b}); nwr["leisure"~"marina|slipway"](${b}); nwr["seamark:type"](${b}); way["bridge"="yes"](${b});`,
+  porty: `nwr["man_made"~"pier|breakwater|groyne|quay"](${b}); nwr["leisure"~"marina|slipway"](${b}); nwr["seamark:type"](${b}); way["bridge"="yes"](${b}); nwr["man_made"~"crane|silo|storage_tank|tower|chimney"](${b}); nwr["building"="ship"](${b});`,
   teren: `nwr["landuse"~"forest|grass|meadow|residential|industrial|allotments"](${b}); nwr["natural"~"wood|wetland|scrub|beach"](${b});`,
   drogi: `way["highway"](${b}); way["railway"="rail"](${b});`,
   budynki: `nwr["building"](${b});`,
@@ -94,7 +94,7 @@ const num = (v) => { const n = parseFloat(String(v ?? '').replace(',', '.')); re
 
 const data = await overpass();
 const out = { attribution: '© OpenStreetMap contributors (ODbL)', bbox: BBOX, generated: new Date().toISOString(),
-  water: [], islands: [], piers: [], marinas: [], slipways: [], buildings: [], roads: [], rail: [], landuse: [], trees: [], seamarks: [] };
+  water: [], islands: [], piers: [], marinas: [], slipways: [], buildings: [], roads: [], rail: [], landuse: [], trees: [], seamarks: [], structures: [] };
 
 for (const el of data.elements) {
   const t = el.tags || {};
@@ -118,6 +118,7 @@ for (const el of data.elements) {
     if (t.natural === 'tree') out.trees.push(loc(el.lat, el.lon));
     else out.landuse.push(...polygons(el).map((pg) => ({ ...pg, kind: t.landuse || t.natural })));
   }
+  if (/crane|silo|storage_tank|tower|chimney/.test(t.man_made || '')) out.structures.push({ kind: t.man_made, at: centroid(el), outline: el.type !== 'node' ? polygons(el)[0]?.outer : undefined, height: num(t.height), name: t.name, crane: t['crane:type'] });
   if (t['seamark:type']) out.seamarks.push({ type: t['seamark:type'], at: centroid(el), name: t['seamark:name'] || t.name,
     colour: t[`seamark:${t['seamark:type']}:colour`], shape: t[`seamark:${t['seamark:type']}:shape`], light: t['seamark:light:character'] });
 }
