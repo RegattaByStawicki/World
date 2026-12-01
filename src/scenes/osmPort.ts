@@ -8,7 +8,7 @@ import { buildBuilding, facadeTexture, type Facade } from '../objects/building';
 
 export interface OsmPier { pts: [number, number][]; floating: boolean; width?: number; name?: string; spacing?: number }
 export interface OsmBuilding { outer: [number, number][]; levels?: number; height?: number; type: string; roof?: string; colour?: string; roofColour?: string }
-export interface PortCtx { uTime: { value: number }; aniso: number; rng: () => number; heightAt: (x: number, z: number) => number }
+export interface PortCtx { uTime: { value: number }; aniso: number; rng: () => number; heightAt: (x: number, z: number) => number; motorShare?: number }
 
 const WALL: Record<string, string> = { residential: '#e8e1d2', apartments: '#e6ddcc', house: '#ece4d4', detached: '#ece4d4', service: '#cfcac0', retail: '#dcd6cc',
   industrial: '#b9bcbd', manufacture: '#b5b8b9', warehouse: '#babdbe', garage: '#c9c4ba', garages: '#c9c4ba', boathouse: '#b49a7a', yes: '#d8d2c6' };
@@ -85,7 +85,7 @@ export function buildOsmPort(data: { piers: OsmPier[]; buildings: OsmBuilding[];
   }
   root.add(b.build());
   for (const [x, z, heading] of data.quay ?? []) berths.push({ x, z, heading, maxLen: 11 });
-  const fleet = placeYachts(berths, segs, isWater, rng, uTime, 0.62);
+  const fleet = placeYachts(berths, segs, isWater, rng, uTime, 0.62, ctx.motorShare ?? 0.15);
   root.add(fleet.group);
 
   let nb = 0;

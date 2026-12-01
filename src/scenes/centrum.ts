@@ -104,7 +104,7 @@ export function buildCentrum(ctx: SceneCtx) {
 
   // --- jachty ---
   const isWater = (x: number, z: number) => heightAt(x, z) < -0.6;
-  root.add(placeYachts(berths, PIERS.map((p) => ({ a: p.a, b: p.b, width: p.width })), isWater, rng, uTime).group);
+  root.add(placeYachts(berths, PIERS.map((p) => ({ a: p.a, b: p.b, width: p.width })), isWater, rng, uTime, 0.66, 0.12).group);
 
   // --- duży drewniany żaglowiec przy główce wschodniej ---
   const big = yachtTemplate(21, 0xe8e2d0);

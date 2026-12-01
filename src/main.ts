@@ -38,6 +38,7 @@ const camera = new THREE.PerspectiveCamera(52, innerWidth / innerHeight, 0.3, 16
 camera.position.set(100, 30, -205);
 
 const controls = new OrbitControls(camera, renderer.domElement);
+(window as any).__world = { camera, controls };  // do zrzutów testowych
 controls.target.set(22, 2, -58);
 controls.enableDamping = true; controls.dampingFactor = 0.08;
 controls.maxPolarAngle = Math.PI * 0.485; controls.minDistance = 4; controls.maxDistance = 14000;
@@ -165,7 +166,7 @@ async function boot() {
   progress.set('build', 0.55); await nextFrame();
   let westBuildings: [number, number][][] = [];
   if (westOsm) {
-    const wp = buildOsmPort(westOsm, { uTime, aniso: renderer.capabilities.getMaxAnisotropy(), rng, heightAt }, undefined, OSM_OVERRIDES, OSM_REPLACED);
+    const wp = buildOsmPort(westOsm, { uTime, aniso: renderer.capabilities.getMaxAnisotropy(), rng, heightAt, motorShare: 0.35 }, undefined, OSM_OVERRIDES, OSM_REPLACED);
     scene.add(wp.group);
     westBuildings = westOsm.buildings.map((b: any) => b.outer);
     console.info('west:', wp.piers, 'odcinków pomostów,', wp.yachts, 'jachtów,', wp.buildings, 'budynków');

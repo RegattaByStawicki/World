@@ -107,7 +107,7 @@ def build(cfg, osm):
     json.dump({'piers': piers, 'buildings': blds, 'trees': tr, 'quay': quay}, open(os.path.join(out, 'osm.json'), 'w'), separators=(',', ':'))
     Image.fromarray(((~water) * 255).astype(np.uint8)).resize((512, 512)).save(f'/tmp/area_{name}.png')
     print(f"{name}: pomosty {len(piers)}, nabrzeża {len(quay)} miejsc, budynki {len(blds)}, drzewa {len(tr)}, woda {water.mean()*100:.0f}%")
-    return {'name': name, 'title': cfg['title'], 'extent': E, 'grid': [gw, gh], 'hmin': lo, 'hmax': hi, 'tiles': TILES, 'trees': []}
+    return {'name': name, 'title': cfg['title'], 'motorShare': cfg.get('motorShare', 0.15), 'extent': E, 'grid': [gw, gh], 'hmin': lo, 'hmax': hi, 'tiles': TILES, 'trees': []}
 
 def main():
     cfgs = json.load(open(os.path.join(os.path.dirname(__file__), 'areas.json')))

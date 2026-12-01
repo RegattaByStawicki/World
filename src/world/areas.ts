@@ -7,7 +7,7 @@ import { buildOsmPort, pointInPoly } from '../scenes/osmPort';
 
 // Obszary portów ładowane na żądanie (gdy kamera się zbliża) i zwalniane, gdy są daleko.
 
-export interface AreaMeta extends Layer { name: string; title: string; tiles: number }
+export interface AreaMeta extends Layer { name: string; title: string; tiles: number; motorShare?: number }
 interface Loaded { meta: AreaMeta; field: HeightField; group: THREE.Group; restore: (() => void)[]; used: number }
 
 export class AreaManager {
@@ -76,7 +76,7 @@ export class AreaManager {
       const restore = this.punch(meta.extent);
       const entry: Loaded = { meta, field, group, restore, used: performance.now() };
       this.loaded.set(meta.name, entry);  // od teraz heightAt widzi ten obszar
-      const port = buildOsmPort(data as any, { uTime: this.ctx.uTime, aniso: this.ctx.aniso, rng: this.ctx.rng, heightAt: this.ctx.heightAt });
+      const port = buildOsmPort(data as any, { uTime: this.ctx.uTime, aniso: this.ctx.aniso, rng: this.ctx.rng, heightAt: this.ctx.heightAt, motorShare: meta.motorShare });
       group.add(port.group);
       const blds: [number, number][][] = (data as any).buildings.map((b: any) => b.outer);
       const tr = ((data as any).trees as [number, number, number][]).filter(([x, z]) => this.ctx.heightAt(x, z) > 0.3 && !blds.some((pg) => pointInPoly(x, z, pg)))
