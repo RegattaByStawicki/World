@@ -96,6 +96,7 @@ def main(name):
     water &= ~raster([(w['outer'], w.get('inner', [])) for w in osm['islands'] if inb(w['outer'])], x0, z0, n, S)
     near = nd.binary_dilation(water, iterations=int(20 / S))
     water |= near & (nmt < 0.08) & (dsm - nmt < 0.3) & (exg < 10)
+    water |= near & (nmt < 0.5) & (dsm - nmt < 0.3) & (nd.uniform_filter(lum, 9) < 62) & (nd.uniform_filter(exg, 9) < 14)   # płytkie rozlewiska (ciemne na zdjęciu)
     water = nd.binary_opening(water, iterations=2)
     chm = np.maximum(dsm - nmt, 0)
 
@@ -240,6 +241,7 @@ def main(name):
         r = min(7.5, max(0.9, rad[y_, x_] * S, 0.22 * hh))
         c = colr[y_, x_]; l_ = float(c @ np.array([0.3, 0.59, 0.11]))
         if l_ > 150 or (l_ > 105 and 2 * c[1] - c[0] - c[2] < 14): continue        # jasne „drzewa” = dachy, namioty
+        if hh < 3.8 and l_ > 72: continue          # niskie i jasne = trzcina/łąka, nie krzew
         trees.append([round(x, 2), round(z, 2), round(hh, 2), round(r, 2), int(l_ < 52 and hh > 9), int(c[0]), int(c[1]), int(c[2])])
     print('drzew', len(trees), flush=True)
 
@@ -325,5 +327,145 @@ def main(name):
     json.dump(idx, open(ip, 'w'), separators=(',', ':'))
 
 
+
+
+
+# ======================= zdjęcie 1:1 (grunt i dachy z ortofoto 0.125 m) =======================
+_TC = {}
+
+
+def _tile(i, j):
+    k = (i, j)
+    if k not in _TC:
+        p = os.path.join(P.CACHE, 'orto_det', f'{i}_{j}.jpg')
+        _TC[k] = np.asarray(Image.open(p).convert('RGB')) if os.path.exists(p) else None
+        if len(_TC) > 16: _TC.pop(next(iter(_TC)))
+    return _TC[k]
+
+
+def crop(x0, z0, x1, z1):
+    """Ortofoto 0.125 m dla prostokąta (współrzędne wielokrotności 0.125)."""
+    W, H = int(round((x1 - x0) * 8)), int(round((z1 - z0) * 8))
+    out = np.zeros((H, W, 3), np.uint8)
+    for i in range(math.floor(x0 / 256), math.floor((x1 - 1e-6) / 256) + 1):
+        for j in range(math.floor(z0 / 256), math.floor((z1 - 1e-6) / 256) + 1):
+            t = _tile(i, j)
+            if t is None: continue
+            ax, az = max(x0, i * 256), max(z0, j * 256); bx, bz = min(x1, (i + 1) * 256), min(z1, (j + 1) * 256)
+            if bx <= ax or bz <= az: continue
+            sx, sz = int(round((ax - i * 256) * 8)), int(round((az - j * 256) * 8))
+            dx, dz = int(round((ax - x0) * 8)), int(round((az - z0) * 8))
+            w, h = int(round((bx - ax) * 8)), int(round((bz - az) * 8))
+            out[dz:dz + h, dx:dx + w] = t[sz:sz + h, sx:sx + w]
+    return out
+
+
+def pullpush(img, unknown):
+    """Domalowanie dziur (pull-push): średnie z piramidy, dziury wypełnione z poziomów zgrubnych."""
+    w = (~unknown).astype(np.float32); c = img.astype(np.float32) * w[..., None]
+    pyr = []
+    while min(w.shape) > 4:
+        pyr.append((c, w))
+        h2, w2 = (w.shape[0] + 1) // 2 * 2, (w.shape[1] + 1) // 2 * 2
+        cp = np.zeros((h2, w2, 3), np.float32); wp = np.zeros((h2, w2), np.float32)
+        cp[:c.shape[0], :c.shape[1]] = c; wp[:w.shape[0], :w.shape[1]] = w
+        c = cp.reshape(h2 // 2, 2, w2 // 2, 2, 3).sum((1, 3)); w = wp.reshape(h2 // 2, 2, w2 // 2, 2).sum((1, 3))
+    fill = c / np.maximum(w, 1e-6)[..., None]
+    for c_, w_ in reversed(pyr):
+        up = np.repeat(np.repeat(fill, 2, 0), 2, 1)[:w_.shape[0], :w_.shape[1]]
+        up = nd.uniform_filter(up, (3, 3, 1))
+        a = np.clip(w_, 0, 1)[..., None]
+        fill = np.where(w_[..., None] > 0, c_ / np.maximum(w_, 1e-6)[..., None], up) * a + up * (1 - a)
+    return np.clip(fill, 0, 255).astype(np.uint8)
+
+
+def photo(name):
+    blk = next(b for b in json.load(open(os.path.join(os.path.dirname(__file__), 'blocks.json'))) if b['name'] == name)
+    i0, j0, i1, j1 = blk['tiles']
+    BX0, BZ0, BX1, BZ1 = i0 * 256, j0 * 256, (i1 + 1) * 256, (j1 + 1) * 256
+    out = os.path.join(ROOT, 'public', 'data', 'blocks', name)
+    meta = json.load(open(os.path.join(out, 'meta.json')))
+    # obrysy budynków w świecie (z dachem 0.5 m za ścianę)
+    polys = []
+    for b in meta['buildings']:
+        cs, sn = math.cos(b['th']), math.sin(b['th'])
+        polys.append([(b['c'][0] + u * cs - v * sn, b['c'][1] + u * sn + v * cs) for u, v in b['ring']])
+    C = 128; Mg = 16
+    gn = meta['gn']; GR = np.frombuffer(zlib.decompress(open(os.path.join(out, 'ground.bin'), 'rb').read()), '<i2').reshape(gn, gn) / 100.0
+    os.makedirs(os.path.join(out, 'hi'), exist_ok=True); os.makedirs(os.path.join(out, 'lo'), exist_ok=True)
+    n = int((BX1 - BX0) / C)
+    for cj in range(n):
+        for ci in range(n):
+            x0, z0 = BX0 + ci * C - Mg, BZ0 + cj * C - Mg
+            img = crop(x0, z0, x0 + C + 2 * Mg, z0 + C + 2 * Mg)
+            im = Image.new('L', (img.shape[1], img.shape[0]), 0); d = ImageDraw.Draw(im)
+            for p in polys:
+                if all(q[0] < x0 - 5 or q[0] > x0 + C + 2 * Mg + 5 for q in p) or all(q[1] < z0 - 5 or q[1] > z0 + C + 2 * Mg + 5 for q in p): continue
+                d.polygon([((q[0] - x0) * 8, (q[1] - z0) * 8) for q in p], fill=255)
+            mask = nd.binary_dilation(np.asarray(im) > 127, iterations=6)
+            # woda: zdjęcie pod lustrem wody (łodzie, pomosty) zastąpione ciemnym dnem
+            # tylko głębiej niż 0.5 m pod lustrem (brzegi zostają ze zdjęcia)
+            r0 = int(z0 - BZ0); c0 = int(x0 - BX0); nn = C + 2 * Mg
+            wm = np.zeros((nn, nn), bool)
+            rs, cs_ = max(0, r0), max(0, c0); re, ce = min(gn, r0 + nn), min(gn, c0 + nn)
+            if re > rs and ce > cs_: wm[rs - r0:re - r0, cs_ - c0:ce - c0] = GR[rs:re, cs_:ce] < -0.5
+            wm = nd.binary_erosion(np.repeat(np.repeat(wm, 8, 0), 8, 1), iterations=8)
+            if wm.any():
+                rng_ = np.random.default_rng(ci * 97 + cj)
+                bed = np.array([46, 52, 40], np.float32) * (0.85 + 0.3 * nd.gaussian_filter(rng_.random(wm.shape), 12)[..., None] * 1.5)
+                img = np.where(wm[..., None], np.clip(bed, 0, 255).astype(np.uint8), img)
+            nodata = img.sum(-1) < 6
+            if mask.any() or nodata.any():
+                img = np.where((mask | nodata)[..., None], pullpush(img, mask | nodata), img)
+            core = Image.fromarray(img[Mg * 8:(Mg + C) * 8, Mg * 8:(Mg + C) * 8])
+            core.save(os.path.join(out, 'hi', f'{ci}_{cj}.jpg'), quality=80)
+            core.resize((256, 256), Image.LANCZOS).save(os.path.join(out, 'lo', f'{ci}_{cj}.jpg'), quality=82)
+        print('rząd', cj, flush=True)
+    # dachy: atlas wycinków ortofoto (osiowe prostokąty w świecie), pakowanie półkowe
+    AW = 4096; scale = 8
+    rects, shelf_y, shelf_h, x = [], 0, 0, 0
+    items = []
+    for k, p in enumerate(polys):
+        xs = [q[0] for q in p]; zs = [q[1] for q in p]
+        bx0, bz0, bx1, bz1 = math.floor((min(xs) - 1) * 8) / 8, math.floor((min(zs) - 1) * 8) / 8, math.ceil((max(xs) + 1) * 8) / 8, math.ceil((max(zs) + 1) * 8) / 8
+        items.append((k, bx0, bz0, bx1, bz1))
+    total = sum((b[3] - b[1]) * (b[4] - b[2]) for b in items) * 64
+    if total > AW * AW * 0.8: scale = 4                 # za duże → 0.25 m
+    items.sort(key=lambda t: -(t[4] - t[2]))
+    atlas = Image.new('RGB', (AW, AW), (128, 120, 110))
+    for (k, bx0, bz0, bx1, bz1) in items:
+        w, h = int(round((bx1 - bx0) * scale)), int(round((bz1 - bz0) * scale))
+        if x + w > AW: shelf_y += shelf_h + 2; x = 0; shelf_h = 0
+        if shelf_y + h > AW: print('atlas pełny'); break
+        # przesunięcie dachu na ortofoto (pochylenie wysokich budynków): szukamy przesunięcia, przy którym
+        # dach jest najbardziej jednolity i najbardziej różni się od otoczenia
+        b_ = meta['buildings'][k]; sx = sz = 0.0
+        if b_['eave'] > 5.5:
+            big = crop(bx0 - 8, bz0 - 8, bx1 + 8, bz1 + 8).astype(np.float32)
+            mi = Image.new('L', (int(round((bx1 - bx0) * 8)), int(round((bz1 - bz0) * 8))), 0)
+            ImageDraw.Draw(mi).polygon([((q[0] - bx0) * 8, (q[1] - bz0) * 8) for q in polys[k]], fill=255)
+            fm = np.asarray(mi) > 127; ring_ = nd.binary_dilation(fm, iterations=12) & ~nd.binary_dilation(fm, iterations=3)
+            fe = nd.binary_erosion(fm, iterations=4)
+            best = -1
+            for dz_ in range(-48, 49, 4):
+                for dx_ in range(-48, 49, 4):
+                    win = big[64 + dz_:64 + dz_ + fm.shape[0], 64 + dx_:64 + dx_ + fm.shape[1]]
+                    if win.shape[:2] != fm.shape or not fe.any(): continue
+                    a_ = win[fe]; r_ = win[ring_]
+                    sc_ = np.abs(a_.mean(0) - r_.mean(0)).sum() / (a_.std(0).sum() + 15)
+                    if sc_ > best: best, sx, sz = sc_, dx_ / 8, dz_ / 8
+        c = Image.fromarray(crop(bx0 + sx, bz0 + sz, bx1 + sx, bz1 + sz))
+        if scale != 8: c = c.resize((w, h), Image.LANCZOS)
+        atlas.paste(c, (x, shelf_y))
+        meta['buildings'][k]['atl'] = [x / AW, shelf_y / AW, w / AW, h / AW, bx0, bz0, bx1 - bx0, bz1 - bz0]
+        x += w + 2; shelf_h = max(shelf_h, h)
+    atlas.save(os.path.join(out, 'roofs.jpg'), quality=84)
+    meta['photo'] = {'chunk': C, 'n': n}
+    json.dump(meta, open(os.path.join(out, 'meta.json'), 'w'), separators=(',', ':'), ensure_ascii=False)
+    print('atlas dachów: skala', scale, 'wysokość użyta', shelf_y + shelf_h)
+
+
 if __name__ == '__main__':
-    main(sys.argv[1] if len(sys.argv) > 1 else 'dabie-centrum')
+    nm = sys.argv[1] if len(sys.argv) > 1 else 'dabie-centrum'
+    if '--photo-only' not in sys.argv: main(nm)
+    photo(nm)
