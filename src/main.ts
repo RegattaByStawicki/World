@@ -27,6 +27,7 @@ import { buildBridges3D } from './world/bridges3d';
 import { Pipeline } from './render/pipeline';
 import { buildHeroes, type Heroes } from './scenes/hero';
 import { buildWalyDetail } from './scenes/walyDetail';
+import { buildNEM } from './scenes/nem';
 import { SUPPRESS } from './objects/building';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -228,6 +229,7 @@ async function boot() {
       console.info('bohaterowie:', hd.buildings.length);
     } catch (e) { console.warn('bohaterowie:', e); }
     try { scene.add(buildWalyDetail(await fetchWithProgress(dataUrl('waly.json'), 'json', () => {}), scene.environment)); } catch (e) { console.warn('wały — detale:', e); }
+    try { scene.add(buildNEM((x, z) => heightAt(x, z), uTime, mulberry32(4471), scene.environment)); } catch (e) { console.warn('North East Marina:', e); }
   }
   try {
     const st = await fetchWithProgress(dataUrl('structures.json'), 'json', () => {});

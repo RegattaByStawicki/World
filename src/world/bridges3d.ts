@@ -26,11 +26,108 @@ function beam(ax: number, ay: number, az: number, bx: number, by: number, bz: nu
 
 const CONC = 0xb4b0a6, CONC_D = 0x8f8b82, ASPH = 0x3e4144, BARRIER = 0xd9d6cf, STEEL = 0x5d6a6c, RAIL = 0x9aa0a4, BALLAST = 0x6e6458;
 
+/** Punkt na łamanej w odległości s: [x, z, pomost, grunt, kierunek x, kierunek z]. */
+function along(P: Bridge3D['p'], cum: number[], s: number) {
+  let i = 1; while (i < P.length - 1 && cum[i] < s) i++;
+  const a = P[i - 1], b = P[i], L = cum[i] - cum[i - 1] || 1, t = Math.max(0, Math.min(1, (s - cum[i - 1]) / L));
+  const dx = b[0] - a[0], dz = b[1] - a[1], dl = Math.hypot(dx, dz) || 1;
+  return [a[0] + dx * t, a[1] + dz * t, a[2] + (b[2] - a[2]) * t, a[3] + (b[3] - a[3]) * t, dx / dl, dz / dl];
+}
+
+const WHITE = 0xe8e8e2, LAMP = 0x6b7378, GLASS = 0xfff4d6;
+
+/** Duża estakada drogowa (Trasa Zamkowa itp.): płyta ze wspornikami, skrzynia pod spodem, belki gzymsowe,
+ *  bariery betonowe, balustrada stalowa, oznakowanie poziome, latarnie, filary-młoty (oczepy). */
+function majorBridge(b: Bridge3D, parts: THREE.BufferGeometry[]) {
+  const P = b.p, W = b.w;
+  const up = (i: number) => P[i][2] - Math.max(P[i][3], 0) > 1.2;
+  const cum = [0]; for (let i = 1; i < P.length; i++) cum.push(cum[i - 1] + Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]));
+  const push = (g: THREE.BufferGeometry | null) => { if (g) parts.push(g); };
+  const gd = W >= 12 ? 2.3 : 1.7;              // wysokość skrzyni
+  const lanes = Math.max(1, Math.round((W - 2.6) / 3.5)), lw = (W - 2.6) / lanes;
+  let any = false;
+  for (let i = 0; i < P.length - 1; i++) {
+    if (!up(i) && !up(i + 1)) continue;
+    any = true;
+    const [ax, az, ay] = P[i], [bx, bz, by] = P[i + 1];
+    const dx = bx - ax, dz = bz - az, L = Math.hypot(dx, dz) || 1, nx = -dz / L, nz = dx / L;
+    const off = (o: number, dy: number, w: number, h: number, c: number) => push(beam(ax + nx * o, ay + dy, az + nz * o, bx + nx * o, by + dy, bz + nz * o, w, h, c));
+    off(0, -0.04, W, 0.32, CONC);                                   // płyta
+    off(0, -0.36, W * 0.56, gd, CONC_D);                            // skrzynia
+    for (const sgn of [-1, 1]) off(sgn * W * 0.37, -0.36, W * 0.2, 0.45, CONC);   // skosy wsporników (uproszczone)
+    off(0, 0.02, W - 1.6, 0.08, ASPH);                              // asfalt
+    for (const sgn of [-1, 1]) {
+      off(sgn * (W / 2 - 0.22), 0.3, 0.44, 0.95, 0xc9c5bc);         // belka gzymsowa (kapinos)
+      off(sgn * (W / 2 - 0.95), 0.86, 0.5, 0.82, BARRIER);          // bariera betonowa
+      off(sgn * (W / 2 - 0.08), 1.32, 0.07, 0.07, STEEL);           // poręcz
+      off(sgn * (W / 2 - 0.08), 0.98, 0.05, 0.05, STEEL);           // przeciągi
+    }
+  }
+  if (!any) return false;
+  const total = cum[cum.length - 1];
+  const isUp = (s: number) => { const p = along(P, cum, s); return p[2] - Math.max(p[3], 0) > 1.2; };
+  // słupki balustrady co 2 m
+  for (let s = 1; s < total; s += 2) {
+    if (!isUp(s)) continue;
+    const [x, z, y, , tx, tz] = along(P, cum, s);
+    for (const sgn of [-1, 1]) {
+      const g = new THREE.BoxGeometry(0.07, 1.05, 0.07).toNonIndexed().translate(x - tz * sgn * (W / 2 - 0.08), y + 0.82, z + tx * sgn * (W / 2 - 0.08)); push(col(g, STEEL));
+    }
+  }
+  // oznakowanie: linie krawędziowe ciągłe, między pasami przerywane 3/6 m
+  for (let s = 0; s < total - 3; s += 3) {
+    if (!isUp(s)) continue;
+    const p0 = along(P, cum, s), p1 = along(P, cum, s + 3);
+    const line = (o: number) => push(beam(p0[0] - p0[5] * o, p0[2] + 0.075, p0[1] + p0[4] * o, p1[0] - p1[5] * o, p1[2] + 0.075, p1[1] + p1[4] * o, 0.15, 0.02, WHITE));
+    for (const sgn of [-1, 1]) line(sgn * (W / 2 - 1.15));
+    if (Math.floor(s / 3) % 3 === 0) for (let k = 1; k < lanes; k++) line(-W / 2 + 1.3 + k * lw);
+  }
+  // latarnie co ~34 m, naprzemiennie po obu stronach
+  let side = 1;
+  for (let s = 17; s < total; s += 34) {
+    if (!isUp(s)) continue;
+    const [x, z, y, , tx, tz] = along(P, cum, s);
+    side = -side;
+    const px = x - tz * side * (W / 2 - 0.95), pz = z + tx * side * (W / 2 - 0.95);
+    push(col(new THREE.CylinderGeometry(0.09, 0.14, 10, 8).toNonIndexed().translate(px, y + 1.2 + 5, pz), LAMP));
+    const ex = px + tz * side * 2.2, ez = pz - tx * side * 2.2;
+    push(beam(px, y + 11.1, pz, ex, y + 11.25, ez, 0.08, 0.08, LAMP));
+    push(beam(ex + tz * side * 0.3, y + 11.2, ez - tx * side * 0.3, ex - tz * side * 0.4, y + 11.2, ez + tx * side * 0.4, 0.32, 0.14, LAMP));
+    push(beam(ex + tz * side * 0.25, y + 11.04, ez - tx * side * 0.25, ex - tz * side * 0.35, y + 11.04, ez + tx * side * 0.35, 0.24, 0.04, GLASS));
+  }
+  // filary-młoty co ~32 m (nad wodą co ~45 m)
+  let acc = 16;
+  for (let i = 1; i < P.length; i++) {
+    acc += cum[i] - cum[i - 1];
+    const [x, z, y, g] = P[i];
+    const wet = g < -0.1, span = wet ? 45 : 32;
+    if (acc < span || y - Math.max(g, 0) < 3) continue;
+    acc = 0;
+    const [, , , , tx, tz] = along(P, cum, cum[i]);
+    const bottom = wet ? -3 : g - 0.5, capTop = y - 0.36 - gd, capH = 1.8, top = capTop - capH;
+    const H = top - bottom; if (H < 0.5) continue;
+    const rot = Math.atan2(tx, tz);
+    const colG = new THREE.CylinderGeometry(1, 1, H, 16).toNonIndexed();
+    colG.scale(W >= 12 ? 1.6 : 1.2, 1, W >= 12 ? 0.9 : 0.75); colG.rotateY(rot + Math.PI / 2); colG.translate(x, bottom + H / 2, z);
+    push(col(colG, CONC_D));
+    // oczep: szeroki u góry, zwężony u dołu (dwie bryły)
+    push(beam(x - tz * W * 0.36, capTop, z + tx * W * 0.36, x + tz * W * 0.36, capTop, z - tx * W * 0.36, 2.2, capH * 0.55, CONC));
+    push(beam(x - tz * W * 0.22, capTop - capH * 0.55, z + tx * W * 0.22, x + tz * W * 0.22, capTop - capH * 0.55, z - tx * W * 0.22, 2.0, capH * 0.45, CONC));
+    // łożyska
+    for (const o of [-W * 0.18, W * 0.18]) push(col(new THREE.BoxGeometry(0.8, 0.25, 0.8).toNonIndexed().translate(x - tz * o, capTop + 0.12, z + tx * o), 0x3a3d40));
+  }
+  return true;
+}
+
 export function buildBridges3D(list: Bridge3D[]) {
   const parts: THREE.BufferGeometry[] = [];
   let nb = 0;
   for (const b of list) {
     const P = b.p; if (P.length < 2) continue;
+    if (b.k !== 'rail' && b.w >= 8 && !['footway', 'cycleway', 'path', 'pedestrian', 'construction'].includes(b.k)) {
+      if (majorBridge(b, parts)) nb++;
+      continue;
+    }
     const road = b.k !== 'rail', foot = ['footway', 'cycleway', 'path', 'pedestrian'].includes(b.k);
     const W = Math.max(2.4, b.w), thick = foot ? 0.6 : b.k === 'rail' ? 1.6 : 1.4;
     // rysujemy odcinki wyniesione nad grunt/wodę (na nasypie NMPT ma już drogę)
