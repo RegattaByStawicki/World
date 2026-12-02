@@ -1,17 +1,90 @@
 [
   {
-    "id": "uw", "name": "Zachodniopomorski Urząd Wojewódzki",
-    "at": [[-4609, -3858], [-4636, -3891]],
-    "style": { "wall": "#d2c3a2", "plinth": "#9c9282", "trim": "#e6dcc4", "roof": "#b8644a", "helmet": "#5e6f69", "floors": 5, "bay": 3.7 }
+    "id": "uw",
+    "name": "Zachodniopomorski Urząd Wojewódzki",
+    "at": [
+      [
+        -4609,
+        -3858
+      ],
+      [
+        -4636,
+        -3891
+      ]
+    ],
+    "style": {
+      "wall": "#d2c3a2",
+      "plinth": "#9c9282",
+      "trim": "#e6dcc4",
+      "roof": "#b8644a",
+      "helmet": "#5e6f69",
+      "floors": 5,
+      "bay": 3.7
+    }
   },
   {
-    "id": "mn", "name": "Muzeum Narodowe i Teatr Współczesny",
-    "at": [[-4685, -3736]],
-    "style": { "wall": "#d9cdae", "plinth": "#a09684", "trim": "#ece4cf", "roof": "#b5654c", "helmet": "#5f7a6e", "floors": 3, "bay": 4.2 }
+    "id": "mn",
+    "name": "Muzeum Narodowe i Teatr Współczesny",
+    "at": [
+      [
+        -4685,
+        -3736
+      ]
+    ],
+    "style": {
+      "wall": "#d9cdae",
+      "plinth": "#a09684",
+      "trim": "#ece4cf",
+      "roof": "#b5654c",
+      "helmet": "#5f7a6e",
+      "floors": 3,
+      "bay": 4.2
+    }
   },
   {
-    "id": "am", "name": "Politechnika Morska (Akademia Morska)",
-    "at": [[-4738, -3634], [-4768, -3550]],
-    "style": { "wall": "#cfc2a4", "plinth": "#958b7c", "trim": "#e3dac6", "roof": "#b6604a", "helmet": "#5e6f69", "floors": 4, "bay": 3.6 }
+    "id": "am",
+    "name": "Politechnika Morska (Akademia Morska)",
+    "at": [
+      [
+        -4738,
+        -3634
+      ],
+      [
+        -4768,
+        -3550
+      ]
+    ],
+    "style": {
+      "wall": "#cfc2a4",
+      "plinth": "#958b7c",
+      "trim": "#e3dac6",
+      "roof": "#b6604a",
+      "helmet": "#5e6f69",
+      "floors": 4,
+      "bay": 3.6
+    }
+  },
+  {
+    "id": "pav",
+    "name": "Pawilony na bastionach Wałów (Chrobry)",
+    "at": [
+      [
+        -4611.4,
+        -3762.2
+      ],
+      [
+        -4666.4,
+        -3657.8
+      ]
+    ],
+    "style": {
+      "wall": "#dcd4c2",
+      "plinth": "#a39b8c",
+      "trim": "#eee8da",
+      "roof": "#5f8f7d",
+      "helmet": "#5f8a7a",
+      "floors": 2,
+      "bay": 3.2
+    }
   }
 ]

@@ -59,7 +59,7 @@ export function buildWater(sunDir: THREE.Vector3, fog: THREE.FogExp2) {
         // reczny test glebokosci: lad/obiekty nad woda zaslaniaja wode
         if (sceneZ < vDist - 0.02) discard;
         vec2 p = vWorld.xz;
-        // gradient z kilku oktaw szumu (bez regularnych wzorów), wygaszanie wysokich częstotliwości z odległością
+        // gradient z kilku oktaw szumu (bez regularnych wzorow), wygaszanie wysokich czestotliwosci z odlegloscia
         vec2 g = vec2(0.0);
         float amp = 0.9, freq = 0.06;
         vec2 drift = uWind * uTime;
@@ -106,7 +106,7 @@ export function buildWater(sunDir: THREE.Vector3, fog: THREE.FogExp2) {
         }
         vec3 body = mix(uShallow, uDeep, clamp(0.35 + V.y * 0.6, 0.0, 1.0));
         float diff = max(dot(N, uSun), 0.0);
-        // prześwit: plytka woda pokazuje dno (zalamane), glebsza — kolor wody
+        // przeswit: plytka woda pokazuje dno (zalamane), glebsza - kolor wody
         float thick = uHasDepth > 0.5 ? max(sceneZ - vDist, 0.0) : 100.0;
         vec3 under = texture2D(tScene, clamp(suv + N.xz * 0.012 * min(thick, 3.0), 0.001, 0.999)).rgb;
         float absorb = 1.0 - exp(-thick * 0.55);

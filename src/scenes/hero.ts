@@ -16,7 +16,7 @@ export interface HeroB {
 type V3 = [number, number, number];
 
 /** Zbieracz geometrii: pozycje, normalne, kolory (+ opcjonalny atrybut fasady). */
-class Geo {
+export class Geo {
   pos: number[] = []; nor: number[] = []; col: number[] = []; fac: number[] = []; idx: number[] = [];
   constructor(private withFac = false) {}
   vert(p: V3, n: V3, c: THREE.Color, f: [number, number] = [0, 0]) {
@@ -91,14 +91,14 @@ const WALL_C = /* glsl */`
     float stain = smoothstep(0.55, 0.9, vn(vec2(s * 0.25, y * 0.12)));
     c *= 1.0 - 0.08 * stain;
     if (y < vFac.y) {
-      // cokół: boniowanie (bloki 1.2 × 0.55 m, przesunięte co drugi rząd)
+      // cokol: boniowanie (bloki 1.2 x 0.55 m, przesuniete co drugi rzad)
       float r = floor(y / 0.55);
       float bx = fract((s + mod(r, 2.0) * 0.6) / 1.2), by = fract(y / 0.55);
       float j = max(1.0 - smoothstep(0.0, 0.035, by), 1.0 - smoothstep(0.0, 0.025, min(bx, 1.0 - bx)));
       c *= 0.88 + 0.12 * hh(vec2(floor((s + mod(r, 2.0) * 0.6) / 1.2), r));
       c *= 1.0 - 0.45 * j;
     } else {
-      // delikatne fugi ciosów na całej ścianie
+      // delikatne fugi ciosow na calej scianie
       float by = fract((y - vFac.y) / 0.42);
       c *= 1.0 - 0.08 * (1.0 - smoothstep(0.0, 0.03, by));
     }
@@ -125,7 +125,7 @@ const ROOF_C = /* glsl */`
       float ri = floor(row);
       float col = dot(vRW.xz, vec2(-d.y, d.x)) / 0.24 + mod(ri, 2.0) * 0.5;
       float fr = fract(row), fc = fract(col);
-      float lip = 1.0 - smoothstep(0.0, 0.18, fr);            // cień pod krawędzią dachówki
+      float lip = 1.0 - smoothstep(0.0, 0.18, fr);            // cien pod krawedzia dachowki
       float gap = 1.0 - smoothstep(0.0, 0.07, min(fc, 1.0 - fc));
       float var = rh(vec2(floor(col), ri));
       diffuseColor.rgb *= (0.86 + 0.24 * var) * (1.0 - 0.35 * lip) * (1.0 - 0.25 * gap);
@@ -430,7 +430,7 @@ async function buildOne(B: HeroB, M: ReturnType<typeof makeMaterials>) {
   return g;
 }
 
-function addGeom(G: Geo, g: THREE.BufferGeometry, color: THREE.Color) {
+export function addGeom(G: Geo, g: THREE.BufferGeometry, color: THREE.Color) {
   const ng = g.index ? g : g;
   if (!ng.getAttribute('normal')) ng.computeVertexNormals();
   const p = ng.getAttribute('position'), n = ng.getAttribute('normal'), ix = ng.getIndex();

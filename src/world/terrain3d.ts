@@ -16,8 +16,12 @@ interface Node {
 
 const SPLIT = 2.3;
 let TREE_GEO: { d: ReturnType<typeof deciduous>; c: ReturnType<typeof conifer> } | null = null;
+const CROWN = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, flatShading: true });
+// liście przepuszczają światło: lekka poświata koloru korony (pod słońce drzewa nie są czarne)
+CROWN.onBeforeCompile = (sh) => { sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += diffuseColor.rgb * 0.22;'); };
+CROWN.customProgramCacheKey = () => 'korona';
 const TREE_MAT = {
-  crown: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, flatShading: true }),
+  crown: CROWN,
   trunk: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 }),
 };           // dzielimy węzeł, gdy kamera jest bliżej niż SPLIT × bok kafelka
 const MAX_LOADS = 6;
@@ -74,6 +78,17 @@ const WALL = /* glsl */`
       diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * (0.65 + 0.5 * nz), veg * (0.4 + 0.6 * steep));
     }
     diffuseColor.rgb *= 1.0 - 0.15 * steep * (1.0 - bld) * (1.0 - veg);
+    // strome nie-budynki (mury oporowe, nabrzeza, skarpy): ciosy kamienne
+    float wallStone = steep * (1.0 - bld) * (1.0 - veg) * smoothstep(1.5, 3.0, vWall.x);
+    if (wallStone > 0.01) {
+      bool ax2 = abs(vWNorm.x) > abs(vWNorm.z);
+      float u2 = ax2 ? vWPos.z : vWPos.x;
+      float row = floor(vWPos.y / 0.6);
+      float bx = fract((u2 + mod(row, 2.0) * 0.7) / 1.4), by = fract(vWPos.y / 0.6);
+      float jn = max(1.0 - smoothstep(0.0, 0.05, by), 1.0 - smoothstep(0.0, 0.03, min(bx, 1.0 - bx)));
+      vec3 st = mix(vec3(0.52, 0.5, 0.46), diffuseColor.rgb, 0.35) * (0.85 + 0.2 * h21(vec2(floor((u2 + mod(row, 2.0) * 0.7) / 1.4), row)));
+      diffuseColor.rgb = mix(diffuseColor.rgb, st * (1.0 - 0.4 * jn), wallStone);
+    }
   }`;
 
 export class Terrain3D {
@@ -252,6 +267,12 @@ export class Terrain3D {
     const dv = new DataView(rec.buffer, rec.byteOffset, rec.byteLength);
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), p = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0), col = new THREE.Color();
     const out: THREE.Object3D[] = [];
+    // fałszywe „drzewa” (jasne dachy, namioty, kontenery, krawędzie murów): korona musi być ciemna albo zielona
+    for (const list of by) for (let i = list.length - 1; i >= 0; i--) {
+      const o = list[i] * 10, r = rec[o + 7], g = rec[o + 8], b = rec[o + 9];
+      const lum = 0.3 * r + 0.59 * g + 0.11 * b, exg = 2 * g - r - b;
+      if (lum > 150 || (lum > 105 && exg < 14)) list.splice(i, 1);
+    }
     by.forEach((list, t) => {
       if (!list.length) return;
       const geo = t ? T.c : T.d;
@@ -305,7 +326,7 @@ export class Terrain3D {
     for (let r = N - 1; r > 0; r--) edge.push(r * N);                    // zachód
     edge.forEach((src, e) => {
       const k = V + e;
-      pos[k * 3] = pos[src * 3]; pos[k * 3 + 1] = pos[src * 3 + 1] - 4 * (1 + Math.max(0, n.l)); pos[k * 3 + 2] = pos[src * 3 + 2];
+      pos[k * 3] = pos[src * 3]; pos[k * 3 + 1] = pos[src * 3 + 1] - Math.max(12, 4 * (1 + n.l)); pos[k * 3 + 2] = pos[src * 3 + 2];
       nor.set(nor.subarray(src * 3, src * 3 + 3), k * 3); uv.set(uv.subarray(src * 2, src * 2 + 2), k * 2); wall.set(wall.subarray(src * 4, src * 4 + 4), k * 4);
     });
     const idx: number[] = [];

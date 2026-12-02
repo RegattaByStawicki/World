@@ -148,6 +148,12 @@ def main():
                 towers.append({'u0': round(u0 + c0_ * K, 2), 'u1': round(u0 + c1 * K, 2), 'v0': round(v0 + r0 * K, 2), 'v1': round(v0 + r1 * K, 2),
                                'base': round(gb, 2), 'shaft': round(shaft, 2), 'tip': round(tip, 2), 'prof': prof})
                 tmask[r0:r1, c0_:c1] = True
+            # przy wieżach NMPT „wspina się” po ich ścianach — dach w pasie 1.5 m ograniczony do poziomu z okolicy
+            if tmask.any():
+                dt = nd.distance_transform_edt(~tmask)
+                near = (dt <= 3) & ~tmask & mask
+                Rlow = nd.minimum_filter(np.where(tmask | ~mask, np.inf, R), 7)
+                R = np.where(near & np.isfinite(Rlow), np.minimum(R, Rlow + 0.6), R)
             # dach z okapem 0.5 m: komórki poza obrysem = najbliższa wewnętrzna − 0.25 m
             roofm = mask & ~tmask
             ext = nd.binary_dilation(mask, iterations=1) & ~tmask
