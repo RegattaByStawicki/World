@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { Sky } from 'three/addons/objects/Sky.js';
+import { makeSky, makeClouds, PALETTE } from './render/style';
 import { ProgressTracker, dataUrl, fetchWithProgress, loadImage, loadGray, nextFrame } from './core/loader';
 import { QUALITY, type WorldMeta } from './core/geo';
 import { buildTerrain, buildFarLand, sampleHeight, type HeightField } from './world/terrain';
@@ -42,13 +42,13 @@ const renderer = new THREE.WebGLRenderer({ antialias: QUALITY.antialias, powerPr
 renderer.setPixelRatio(QUALITY.pixelRatio);
 renderer.setSize(innerWidth, innerHeight);
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 0.5;
+renderer.toneMappingExposure = 0.78;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;
 $('app').appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
-const fog = new THREE.FogExp2(0xbdd0db, 0.00032);
+const fog = new THREE.FogExp2(PALETTE.fog.getHex(), 0.0003);
 scene.fog = fog;
 const camera = new THREE.PerspectiveCamera(52, innerWidth / innerHeight, 0.3, 16000);
 camera.position.set(100, 30, -205);
@@ -63,15 +63,15 @@ controls.listenToKeyEvents(window);
 controls.keyPanSpeed = 25;
 
 // słońce: późne popołudnie, od zachodu-północnego zachodu
-const sunDir = new THREE.Vector3(-0.72, 0.42, -0.55).normalize();
-const sky = new Sky(); sky.scale.setScalar(10000);
-const su = sky.material.uniforms;
-su.turbidity.value = 5.5; su.rayleigh.value = 1.5; su.mieCoefficient.value = 0.0045; su.mieDirectionalG.value = 0.82;
-su.sunPosition.value.copy(sunDir).multiplyScalar(1000);
+// złota godzina: słońce nisko na zachodzie-północnym zachodzie, fioletowo-różowe niebo
+const sunDir = new THREE.Vector3(-0.74, 0.17, -0.62).normalize();
+const sky = makeSky(sunDir);
 scene.add(sky);
+const clouds = makeClouds(sunDir);
+scene.add(clouds);
 
-const hemi = new THREE.HemisphereLight(0xcfe3f2, 0x6b6450, 0.55); scene.add(hemi);
-const sun = new THREE.DirectionalLight(0xfff0dc, 2.4);
+const hemi = new THREE.HemisphereLight(PALETTE.hemiSky, PALETTE.hemiGround, 0.75); scene.add(hemi);
+const sun = new THREE.DirectionalLight(PALETTE.sunLight, 2.6);
 sun.castShadow = true;
 sun.shadow.mapSize.set(QUALITY.mobile ? 1024 : 4096, QUALITY.mobile ? 1024 : 4096);
 const S = 170; Object.assign(sun.shadow.camera, { left: -S, right: S, top: S, bottom: -S, near: 10, far: 1400 });
@@ -91,11 +91,9 @@ addEventListener('keydown', (e) => { if ((e.key === 'g' || e.key === 'G') && !(e
 
 function envFromSky() {
   const pm = new THREE.PMREMGenerator(renderer);
-  const s2 = new THREE.Scene(); const sk = new Sky(); sk.scale.setScalar(1000);
-  Object.entries(su).forEach(([k, v]) => ((sk.material.uniforms as any)[k].value = (v as any).value));
-  s2.add(sk);
-  scene.environment = pm.fromScene(s2, 0, 0.1, 2000).texture;
-  scene.environmentIntensity = 0.07;
+  const s2 = new THREE.Scene(); s2.add(makeSky(sunDir));
+  scene.environment = pm.fromScene(s2, 0, 0.1, 9000).texture;
+  scene.environmentIntensity = 0.35;
   pm.dispose();
 }
 
@@ -445,12 +443,12 @@ function frame() {
   // kamera nie wchodzi pod wodę/teren
   const g = Math.max(0, heightAt(camera.position.x, camera.position.z));
   if (camera.position.y < g + 1.6) camera.position.y = g + 1.6;
-  sky.position.copy(camera.position);
+  sky.position.copy(camera.position); clouds.position.set(camera.position.x * 0.92, 0, camera.position.z * 0.92);
   // precyzja głębi: bliska płaszczyzna rośnie z wysokością (z lotu ptaka woda i ląd się nie „gryzą”)
   const near = THREE.MathUtils.clamp((camera.position.y - g) * 0.02, 0.3, 60);
   if (Math.abs(near - camera.near) > 0.05) { camera.near = near; camera.updateProjectionMatrix(); }
   // mgła rzednie z wysokością — z góry widać całe jezioro
-  fog.density = 0.00032 / (1 + Math.max(0, camera.position.y - 40) / 260);
+  fog.density = 0.0003 / (1 + Math.max(0, camera.position.y - 40) / 300);
   water.uniforms.uFogDensity.value = fog.density;
   // cień podąża za punktem obserwacji (skok co 8 m — bez migotania)
   tmp.copy(controls.target); tmp.x = Math.round(tmp.x / 8) * 8; tmp.z = Math.round(tmp.z / 8) * 8; tmp.y = 0;

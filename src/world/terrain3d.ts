@@ -16,9 +16,24 @@ interface Node {
 
 const SPLIT = 2.3;
 let TREE_GEO: { d: ReturnType<typeof deciduous>; c: ReturnType<typeof conifer> } | null = null;
-const CROWN = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, flatShading: true });
+// styl malarski: zdjęcie lekko rozmyte (mipmapa), pastelowe kolory, zieleń w stronę miękkiej oliwkowej/turkusowej
+const STYLE_MAP = `
+  vec4 sampledDiffuseColor = texture2D(map, vMapUv, 1.6);
+  {
+    vec3 c = sampledDiffuseColor.rgb;
+    float l = dot(c, vec3(0.299, 0.587, 0.114));
+    float g = clamp((c.g - max(c.r, c.b)) * 6.0, 0.0, 1.0);
+    vec3 grass = mix(vec3(0.16, 0.26, 0.1), vec3(0.42, 0.55, 0.22), smoothstep(0.05, 0.35, l));
+    c = mix(c, grass, g * 0.6);
+    c = mix(vec3(l), c, 1.15);
+    c = c * 0.85 + vec3(0.03, 0.02, 0.05);
+    sampledDiffuseColor.rgb = c;
+  }
+  diffuseColor *= sampledDiffuseColor;
+`;
+const CROWN = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, flatShading: false });
 // liście przepuszczają światło: lekka poświata koloru korony (pod słońce drzewa nie są czarne)
-CROWN.onBeforeCompile = (sh) => { sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += diffuseColor.rgb * 0.22;'); };
+CROWN.onBeforeCompile = (sh) => { sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += diffuseColor.rgb * 0.18;'); };
 CROWN.customProgramCacheKey = () => 'korona';
 const TREE_MAT = {
   crown: CROWN,
@@ -359,7 +374,7 @@ export class Terrain3D {
     mat.onBeforeCompile = (sh) => {
       sh.vertexShader = VERT + sh.vertexShader.replace('#include <worldpos_vertex>', `#include <worldpos_vertex>
         vWPos = (modelMatrix * vec4(transformed, 1.0)).xyz; vWNorm = normalize(mat3(modelMatrix) * objectNormal); vWall = aWall;`);
-      sh.fragmentShader = FRAG + sh.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\n' + WALL);
+      sh.fragmentShader = FRAG + sh.fragmentShader.replace('#include <map_fragment>', STYLE_MAP + WALL);
     };
     mat.customProgramCacheKey = () => 'teren3d';
     const m = new THREE.Mesh(g, mat);

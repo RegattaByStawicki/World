@@ -88,7 +88,8 @@ const PHOTO_C = /* glsl */`
     float id = matAt(i);
     vec3 det = matCol(id, p) / max(baseOf(id), vec3(0.01));
     float dl = dot(det, vec3(0.333));
-    vec3 ph = texture2D(tPhoto, (p - uC.xy) / uC.z).rgb;
+    vec3 ph = texture2D(tPhoto, (p - uC.xy) / uC.z, 1.2).rgb;
+    { float l = dot(ph, vec3(0.299, 0.587, 0.114)); float g = clamp((ph.g - max(ph.r, ph.b)) * 6.0, 0.0, 1.0); ph = mix(ph, mix(vec3(0.16, 0.26, 0.1), vec3(0.42, 0.55, 0.22), smoothstep(0.05, 0.35, l)), g * 0.6); ph = ph * 0.85 + vec3(0.03, 0.02, 0.05); }
     // zdjecie 1:1 + drobny detal materialu (z bliska), slabnacy z odlegloscia
     float fade = 1.0 - smoothstep(30.0, 140.0, length(vGW - cameraPosition));
     gPh = ph * mix(1.0, clamp(dl, 0.6, 1.45), 0.55 * fade);
