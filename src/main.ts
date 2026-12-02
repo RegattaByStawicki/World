@@ -249,7 +249,7 @@ async function boot() {
   setTimeout(() => ($('hint').style.opacity = '0'), 9000);
   setupPorts();
   sail = new Sailing(scene, camera, controls, (x, z) => heightAt(x, z), (on) => { flight = null; $('ports').hidden = true; void on; });
-  (window as any).__world.sail = sail;
+  (window as any).__world.sail = sail; (window as any).__world.t3d = t3d;
   setupModes();
   const hp2 = new URLSearchParams(location.hash.slice(1)).get('port') ?? location.hash.slice(1);
   const start = PORTS.find((p) => p.id === hp2);

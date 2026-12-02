@@ -26,7 +26,7 @@ function jitter(g: THREE.BufferGeometry, amt: number, seed = 1) {
   return g;
 }
 
-function deciduous() {
+export function deciduous() {
   const trunk = colorize(new THREE.CylinderGeometry(0.12, 0.2, 0.5, 6).translate(0, 0.25, 0).toNonIndexed(), new THREE.Color(0x4a3a2a));
   const c1 = jitter(new THREE.IcosahedronGeometry(0.34, 1), 0.35, 3).translate(0, 0.66, 0);
   const c2 = jitter(new THREE.IcosahedronGeometry(0.24, 1), 0.4, 7).translate(0.14, 0.82, 0.06);
@@ -35,7 +35,7 @@ function deciduous() {
   colorize(crown, new THREE.Color(1, 1, 1));
   return { trunk, crown };
 }
-function conifer() {
+export function conifer() {
   const trunk = colorize(new THREE.CylinderGeometry(0.06, 0.1, 0.3, 5).translate(0, 0.15, 0).toNonIndexed(), new THREE.Color(0x4a3a2a));
   const parts = [0, 1, 2].map((i) => new THREE.ConeGeometry(0.3 - i * 0.07, 0.42, 7).translate(0, 0.38 + i * 0.22, 0).toNonIndexed());
   const crown = colorize(jitter(mergeGeometries(parts)!, 0.15, 5), new THREE.Color(1, 1, 1));

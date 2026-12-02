@@ -60,12 +60,40 @@ class DSM:
         return v
 
 
-def enc_heights(h, cls):
-    """[uint32 długość][zlib: int16 cm, różnice w wierszu][zlib: uint8 klasa 0 grunt / 1 budynek / 2 roślinność / 3 woda]"""
+TREE_DT = np.dtype([('x', '<u2'), ('z', '<u2'), ('h', 'u1'), ('r', 'u1'), ('t', 'u1'), ('c', 'u1', 3)])   # x,z: cm w kafelku; h: 0.25 m; r: 0.1 m
+
+
+def enc_heights(h, cls, trees=None):
+    """[u32 la][zlib: int16 cm, różnice w wierszu][u32 lb][zlib: uint8 klasa 0 grunt / 1 budynek / 2 roślinność / 3 woda][zlib: drzewa]"""
     q = np.clip(np.round(h * 100), -32000, 32000).astype(np.int32)
     d = q.copy(); d[:, 1:] = q[:, 1:] - q[:, :-1]
     a = zlib.compress(d.astype('<i2').tobytes(), 9); b = zlib.compress(cls.astype(np.uint8).tobytes(), 9)
-    return len(a).to_bytes(4, 'little') + a + b
+    c = zlib.compress((trees if trees is not None else np.zeros(0, TREE_DT)).tobytes(), 9)
+    return len(a).to_bytes(4, 'little') + a + len(b).to_bytes(4, 'little') + b + c
+
+
+def find_trees(h, ground, veg, rgb, size):
+    """Korony drzew z NMPT: lokalne maksima wysokości koron (CHM) w roślinności. Zwraca rekordy TREE_DT
+    i maskę pikseli koron (do spłaszczenia — drzewa są w grze modelami)."""
+    chm = np.where(veg, h - ground, 0).astype(np.float32)
+    sm = nd.gaussian_filter(chm, 1.0)
+    peaks = (sm == nd.maximum_filter(sm, size=5)) & veg & (chm > 2.5)
+    ys, xs = np.nonzero(peaks)
+    tall = veg & (chm > 1.8)
+    if not len(xs): return np.zeros(0, TREE_DT), tall
+    rad = nd.distance_transform_edt(tall)
+    out = np.zeros(len(xs), TREE_DT)
+    step = size / (N - 1)
+    out['x'] = np.clip(np.round(xs * step * 100), 0, 65535); out['z'] = np.clip(np.round(ys * step * 100), 0, 65535)
+    hh = chm[ys, xs] + 0.3
+    out['h'] = np.clip(np.round(hh * 4), 0, 255)
+    r = np.clip(np.maximum(rad[ys, xs] * step, 0.22 * hh), 1.2, 7.5)
+    out['r'] = np.clip(np.round(r * 10), 0, 255)
+    col = nd.uniform_filter(rgb, (3, 3, 1))[ys, xs]
+    out['c'] = np.clip(col, 0, 255).astype(np.uint8)
+    lum = col @ np.array([0.3, 0.59, 0.11])
+    out['t'] = ((lum < 52) & (hh > 9)).astype(np.uint8)      # ciemne, wysokie — iglaste
+    return out, tall
 
 
 def crane_zones():
@@ -197,7 +225,8 @@ def main():
         green = nd.uniform_filter(exg, 3) > 12
         # --- klasyfikacja wody ---
         near_w = nd.binary_dilation(osmw, iterations=30)
-        water = (osmw & ~((h > 0.5) & green)) | (near_w & (h < 0.05)) | (nodata & near_w)
+        # nad wodą zostają tylko wysokie zielone (drzewa na wyspach); niskie szuwary → płytka woda (w grze są modele trzcin)
+        water = (osmw & ~((h > 3.0) & green)) | (near_w & (h < 0.05)) | (nodata & near_w)
         water = nd.binary_opening(water, iterations=1) | (osmw & nodata)
         # brak danych poza wodą: wypełnij najbliższym
         if nodata.any() and not nodata.all():
@@ -233,7 +262,11 @@ def main():
         bfoot = np.asarray(bim) > 127
         ground = nd.minimum_filter(h, 15)
         relief = h - ground
-        veg = green & (relief > 0.8) & ~bfoot
+        # roślinność: zielona albo „chropowata” (korona drzewa ma nierówną powierzchnię; dachy i hałdy są gładkie)
+        hp = h - nd.gaussian_filter(h, 1.0)
+        rough = np.sqrt(nd.uniform_filter(hp * hp, 3)) > 0.28
+        bnear = nd.binary_dilation(bfoot, iterations=2)
+        veg = ((green & (relief > 0.8)) | (rough & (relief > 2.0))) & ~bnear
         bld = nd.binary_dilation(bfoot, iterations=1) & (relief > 1.5) & ~water
         # pierścień 1–3 m za obrysem: okapy i „rozmycie” NMPT ścinamy do gruntu (pionowe ściany)
         ring = nd.binary_dilation(bfoot, iterations=3) & ~nd.binary_dilation(bfoot, iterations=1) & ~veg & ~water
@@ -259,9 +292,16 @@ def main():
             hw = -np.minimum(2.2, 0.15 + 0.3 * dl)
             h = np.where(water, hw, np.maximum(h, 0.05)).astype(np.float32)
         cls[water] = 3
-        open(os.path.join(OUT, 'L0', f'{i}_{j}.bin'), 'wb').write(enc_heights(h, cls))
+        # drzewa: modele w grze; w kafelkach L0/L1 korony spłaszczone do gruntu (L2+ zostawia bryły na dalekie widoki)
+        tr, crowns = find_trees(h, ground, cls == 2, a, TILE)
+        hf = np.where(crowns, np.maximum(ground + 0.15, 0.05), h).astype(np.float32)
+        cf = cls.copy(); cf[crowns] = 0
+        open(os.path.join(OUT, 'L0', f'{i}_{j}.bin'), 'wb').write(enc_heights(hf, cf, tr))
         orto.save(os.path.join(OUT, 'L0', f'{i}_{j}.jpg'), quality=80, optimize=True)
-        H0[(i, j)] = h.astype(np.float32); C0[(i, j)] = cls
+        # dalekie widoki (L2+): korony wygładzone w miękkie masy zamiast ostrych szpiców
+        hs = np.where(cls == 2, np.maximum(nd.gaussian_filter(h, 3.0), ground), h).astype(np.float32)
+        H0[(i, j)] = hf; C0[(i, j)] = cf; H0F[(i, j)] = hs; C0F[(i, j)] = cls; T0[(i, j)] = tr
+        ntrees[0] += len(tr)
         if n_done % 50 == 0: print(f'L0 {n_done}/{len(land)} {time.time() - t_start:.0f}s', flush=True)
     print('brak ortofoto w', missing_orto, 'kafelkach', flush=True)
 
@@ -288,11 +328,13 @@ def main():
     for t in land: status[0][t] = 'data'
     for t in water_only: status[0].setdefault(t, 'water')
     levels_out = {0: [list(t) for t in land]}
-    prev = H0; prevc = C0
+    prev = H0; prevc = C0; prevF = H0F; prevcF = C0F; prevT = T0
+    FLAT = (1, 2)            # poziomy z drzewami-modelami (spłaszczone korony); wyżej bryły koron
+    print('drzew (L0):', ntrees[0], flush=True)
     for l in range(1, LEVELS):
         os.makedirs(os.path.join(OUT, f'L{l}'), exist_ok=True)
         parents = {(i // 2, j // 2) for (i, j) in status[l - 1]}
-        cur = {}; curc = {}; status[l] = {}; out = []
+        cur = {}; curc = {}; curF = {}; curcF = {}; curT = {}; status[l] = {}; out = []
         for (I, J) in sorted(parents):
             ch = [(2 * I + a, 2 * J + b) for b in (0, 1) for a in (0, 1)]
             st = [status[l - 1].get(c, 'out') for c in ch]
@@ -300,21 +342,37 @@ def main():
                 status[l][(I, J)] = 'water' if 'water' in st else 'out'; continue
             status[l][(I, J)] = 'data'
             h = np.empty((N, N), np.float32); cl = np.empty((N, N), np.uint8); mos = Image.new('RGB', (2 * OSZ, 2 * OSZ))
+            hF = np.empty((N, N), np.float32); clF = np.empty((N, N), np.uint8); trs = []
             for c, s_ in zip(ch, st):
                 a, b = c[0] - 2 * I, c[1] - 2 * J
                 if s_ == 'data':
-                    sub = prev[c][::2, ::2]; subc = prevc[c][::2, ::2]
+                    sub = prev[c][::2, ::2]; subc = prevc[c][::2, ::2]; subcF = prevcF[c][::2, ::2]
+                    # pełny NMPT (dalekie poziomy): średnia zamiast próbki — bez szpiców z pojedynczych koron
+                    subF = nd.uniform_filter(prevF[c], 3, mode='nearest')[::2, ::2] if l >= 2 else prevF[c][::2, ::2]
+                    if l in FLAT and len(prevT.get(c, [])):   # drzewa dziecka w układzie rodzica; drobne pomijamy
+                        src_ = prevT[c]; t2 = src_[src_['h'] >= (20 if l == 1 else 34)].copy()
+                        if l == 2: t2 = t2[::2]
+                        t2['x'] = np.clip(t2['x'].astype(int) + a * TILE * 100, 0, 65535) // 2; t2['z'] = np.clip(t2['z'].astype(int) + b * TILE * 100, 0, 65535) // 2
+                        trs.append(t2)
                     img = Image.open(os.path.join(OUT, f'L{l - 1}', f'{c[0]}_{c[1]}.jpg')).convert('RGB')
                 else:
-                    sub = np.full((129, 129), WATER_FILL if s_ == 'water' else OUT_FILL, np.float32); subc = np.full((129, 129), 3, np.uint8)
+                    sub = np.full((129, 129), WATER_FILL if s_ == 'water' else OUT_FILL, np.float32); subc = np.full((129, 129), 3, np.uint8); subF, subcF = sub, subc
                     img = Image.new('RGB', (OSZ, OSZ), (34, 52, 60) if s_ == 'water' else (118, 122, 104))
                 h[b * 128:b * 128 + 129, a * 128:a * 128 + 129] = sub; cl[b * 128:b * 128 + 129, a * 128:a * 128 + 129] = subc
+                hF[b * 128:b * 128 + 129, a * 128:a * 128 + 129] = subF; clF[b * 128:b * 128 + 129, a * 128:a * 128 + 129] = subcF
                 mos.paste(img, (a * OSZ, b * OSZ))
-            cur[(I, J)] = h; curc[(I, J)] = cl
-            open(os.path.join(OUT, f'L{l}', f'{I}_{J}.bin'), 'wb').write(enc_heights(h, cl))
+            cur[(I, J)] = h; curc[(I, J)] = cl; curF[(I, J)] = hF; curcF[(I, J)] = clF
+            if l in FLAT:   # spłaszczone korony + drzewa (x,z w jednostkach 2^l cm)
+                tt = np.concatenate(trs) if trs else np.zeros(0, TREE_DT); ntrees[1] += len(tt); curT[(I, J)] = tt
+                open(os.path.join(OUT, f'L{l}', f'{I}_{J}.bin'), 'wb').write(enc_heights(h, cl, tt))
+            else:        # L2+: pełny NMPT (drzewa jako bryły — widok z daleka)
+                open(os.path.join(OUT, f'L{l}', f'{I}_{J}.bin'), 'wb').write(enc_heights(hF, clF))
             mos.resize((OSZ, OSZ), Image.LANCZOS).save(os.path.join(OUT, f'L{l}', f'{I}_{J}.jpg'), quality=82, optimize=True)
             out.append([I, J])
-        levels_out[l] = out; prev = cur; prevc = curc
+        levels_out[l] = out
+        if l + 1 in FLAT: prev, prevc, prevF, prevcF, prevT = cur, curc, curF, curcF, curT
+        else: prev, prevc, prevF, prevcF = curF, curcF, curF, curcF
+        print(f'drzew (L1+L2): {ntrees[1]}', flush=True)
         print(f'L{l}: {len(out)} kafelków', flush=True)
 
     json.dump(br, open(os.path.join(OUT, 'bridges.json'), 'w'), separators=(',', ':'), ensure_ascii=False)
@@ -325,6 +383,6 @@ def main():
     print('gotowe', time.time() - t_start, 's', flush=True)
 
 
-H0 = {}; C0 = {}
+H0 = {}; C0 = {}; H0F = {}; C0F = {}; T0 = {}; ntrees = [0, 0]
 if __name__ == '__main__':
     main()

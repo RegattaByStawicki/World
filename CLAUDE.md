@@ -7,7 +7,9 @@ Użytkownik jest inżynierem mechatronikiem i żeglarzem ze Szczecina — zna te
 
 - Gra żeglarska w otwartym świecie: **Jezioro Dąbie, Odra i Szczecin w skali 1:1**.
 - Vite + TypeScript + Three.js. Build i deploy: GitHub Actions („Build & deploy”) → **https://regattabystawicki.github.io/World/**
-- Musi działać na telefonie (pion i poziom) i na komputerze. Ekran ładowania z paskiem postępu już jest.
+- **Priorytet: komputer** (decyzja użytkownika 2.12.2026 — telefon odpuszczony; nie psuj go celowo, ale nie optymalizuj pod niego).
+- **Mapa 3D „piksel po pikselu”** (od 2.12.2026): obszar z czerwonej linii użytkownika (Dąbie, Odra Zachodnia od Inoujścia,
+  port, Łasztownia, Wały, Przestrzenna, Małe Dąbie, wschodni brzeg z Lubczyną) to siatka z NMPT GUGiK 1 m + ortofoto 0,25 m — patrz §5a.
 - Stara gra REGATTA jest w repo `RegattaByStawicki/regattabystawicki.github.io` — **nie ruszaj jej**.
 - Podpisy źródeł zostają zawsze widoczne: „© OpenStreetMap contributors” i „źródło: GUGiK”.
 - Zdjęć/klatek z Google Maps **nie wolno** umieszczać w repo ani w grze (licencja). Można się na nich wzorować (kolory, kształty, rozmieszczenie).
@@ -55,6 +57,10 @@ Zasady jakości:
 | `src/objects/cranes.ts` | dźwigi portalowe, żurawie stoczniowe, suwnice bramowe (napis), STS, koparki — lista `HARBOR_CRANES`/`GANTRIES` wg ortofoto; model używany też dla dźwigów z OSM |
 | `src/scenes/waly.ts` | Wały Chrobrego (tarasy, fontanna, pawilony), dachy mansardowe gmachów (`WALY_OVERRIDES`), napis AKADEMIA MORSKA, Most Długi, mosty kolejowe |
 | `src/sail/sailing.ts`, `src/sail/colliders.ts` | sterowanie jachtem (⛵ Płyń / Enter): fizyka, HUD, kamera; rejestr przeszkód (pomosty, jachty, statki) z tagami obszarów |
+| `src/world/terrain3d.ts` | mapa 3D: drzewo czwórkowe kafelków L0–L4 doczytywanych wokół kamery, elewacje z oknami (shader), drzewa-modele z koron NMPT, `heightAt`/`covers` |
+| `src/world/bridges3d.ts` | mosty i estakady w obszarze 3D (Trasa Zamkowa itd.) z profilem z NMPT, filary, bariery |
+| `src/sail/walker.ts` | postać na lądzie (🚶 Spacer): WASD, Shift, Spacja, pomosty |
+| `scripts/region3d.py`, `fetch3d.py`, `prep3d.py` | obszar 3D, pobieranie NMPT/ortofoto do `.cache`, budowa kafelków `public/data/t3d/` |
 | `src/data/ships.json` | statki: `a` = rufa, `b` = dziób (metry lokalne). Czyta też `scripts/prep_area.py` (wycina wodę pod kadłubem) |
 | `scripts/prep_showcase.py` | ortofoto + heightmapa wizytówki i okolicy |
 | `scripts/prep_osm.py` | całe jezioro z OSM (brzeg, wyspy, pokrycie terenu), mariny, mosty |
@@ -80,6 +86,21 @@ stocznia (x -4300…-2900, z -6300…-4900; zawiera Przystań Ludową). Obszar �
   (ich zasięg był już w starym bbox). Przy kolejnym odświeżeniu OSM można uruchomić `prep_area.py` dla wszystkich.
 - Python: `pip install --break-system-packages numpy scipy pillow pyproj`.
 
+## 5a. Mapa 3D (NMPT) — jak przebudować
+
+1. `python3 scripts/fetch3d.py dsm 4` i `python3 scripts/fetch3d.py orto 6` (pobiera do `.cache/dsm`, `.cache/orto3d`; ~1 h; wznawialne).
+   NMPT: WCS `PZGIK/NMPT/GRID1/WCS/DigitalSurfaceModel`, `DSM_PL-EVRF2007-NH`, `FORMAT=image/x-aaigrid` (TIFF jest 8-bitowy — bezużyteczny),
+   `SUBSET=x(E)…&SUBSET=y(N)…` w EPSG:2180, `SCALEFACTOR=0.5` → 1 m. Poziom wody Dąbia/Odry w NMPT ≈ +0,25 m (y gry = NMPT − 0,25).
+2. `python3 scripts/prep3d.py` (~2 min): kafelki 256 m (257² wysokości int16 cm + klasy + drzewa, zlib) i LOD do L4; `t3d/bridges.json`, `index.json` (kotwice: dźwigi, AM).
+   Z argumentami `i_j …` przetwarza tylko wybrane kafelki — **nadpisuje wtedy index.json** (tylko do testów; na koniec pełny przebieg).
+3. Zasady danych: woda z OSM (tylko akweny > 4 ha) + NMPT; niezielone obiekty nad wodą usuwane (statki, pomosty, mosty — są modele);
+   ściany budynków prostowane wzdłuż obrysów OSM; korony drzew (zielone albo „chropowate”) → modele drzew w L0–L2, bryły wygładzone w L3–L4;
+   dźwigi/suwnice wygładzane (ażur w NMPT daje ściany); pod estakadami teren ścinany do gruntu.
+4. W obszarze 3D gra pomija: stary teren, budynki OSM (city/osmPort), drzewa z ortofoto, ręczne bryły (`SUPPRESS` w building.ts), zbiorniki/silosy z OSM.
+   Zostają: pomosty, jachty, statki, dźwigi, mosty ręczne, trzciny, piny. Bez `t3d/index.json` gra działa po staremu.
+5. Repo: ~280 MB danych t3d — wysyłaj partiami (`git push` po ≤ 70 MB), zmiany w danych rób rzadko (historia rośnie).
+6. Testy w headless Chrome są wolne (1–3 kl./s): kafelki L0 doczytują się ~1–2 min; czekaj 90–150 s przed zrzutem.
+
 ## 6. Testy wizualne (headless Chrome)
 
 ```bash
@@ -102,6 +123,9 @@ Konsola: log „obszar <nazwa>: …” znaczy, że obszar się wczytał.
 - Nachodzące obszary psują `heightAt` → nie dodawaj obszarów nakładających się na istniejące.
 
 ## 8. ZADANIA (wszystkie 5 wykonane i wdrożone 2.12.2026 — opisy zostają jako specyfikacja)
+
+Dodatkowo 2.12.2026: mapa 3D z NMPT (§5a), Trasa Zamkowa z estakadami z NMPT, silnik w jachcie (⚙ / M),
+przenoszenie jachtu/postaci kliknięciem (📍 / P), postać na lądzie (🚶). Morskie Centrum Nauki jest w NMPT (bryła z danych).
 
 ### Zadanie 1 — trzciny i szuwary przy brzegach
 - Pas 5–25 m wzdłuż linii brzegu: część na płytkiej wodzie, część na lądzie. Kępy, nie równy „płot”; przerwy przy pomostach, slipach, plażach i nabrzeżach betonowych.

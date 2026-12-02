@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { dataUrl } from '../core/loader';
+import { deciduous, conifer } from './trees';
 
 // Mapa 3D „piksel po pikselu”: siatka terenu z NMPT (GUGiK, 1 m — dachy, korony drzew, nabrzeża, hałdy)
 // z ortofoto 0.25 m. Drzewo czwórkowe kafelków (L0 = 256 m co 1 m … L4 = 4096 m co 16 m), doczytywanych
@@ -13,7 +14,12 @@ interface Node {
   mesh?: THREE.Mesh; heights?: Float32Array; used: number; prio: number;
 }
 
-const SPLIT = 2.3;           // dzielimy węzeł, gdy kamera jest bliżej niż SPLIT × bok kafelka
+const SPLIT = 2.3;
+let TREE_GEO: { d: ReturnType<typeof deciduous>; c: ReturnType<typeof conifer> } | null = null;
+const TREE_MAT = {
+  crown: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, flatShading: true }),
+  trunk: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 }),
+};           // dzielimy węzeł, gdy kamera jest bliżej niż SPLIT × bok kafelka
 const MAX_LOADS = 6;
 
 function decodeHeights(buf: ArrayBuffer, n: number): Float32Array {
@@ -158,16 +164,24 @@ export class Terrain3D {
     const p = cam.position;
     const vis = new Set<Node>();
     const want: Node[] = [];
+    const prefetch = (n: Node) => {
+      n.used = now;
+      const d = this.dist(n, p);
+      const leaf = !(n.l > 0 && d < SPLIT * this.size(n.l));
+      if (n.state === 'idle') { n.prio = d / 400 - (leaf ? 0 : 0.5); want.push(n); }   // pośrednie poziomy najpierw (są potrzebne do rysowania)
+      if (!leaf) for (const c of this.children(n)) prefetch(c);
+    };
     const visit = (n: Node) => {
       n.used = now;
       const d = this.dist(n, p);
       if (n.l > 0 && d < SPLIT * this.size(n.l)) {
         const ch = this.children(n);
-        for (const c of ch) if (c.state === 'idle') { c.prio = this.dist(c, p) / this.size(c.l) - c.l * 0.01; want.push(c); }
         if (ch.every((c) => c.state === 'ready' || c.state === 'failed')) { for (const c of ch) visit(c); return; }
+        // z wyprzedzeniem: od razu kafelki docelowej szczegółowości (bez czekania na pośrednie poziomy)
+        for (const c of ch) prefetch(c);
       }
       if (n.state === 'ready') vis.add(n);
-      else if (n.state === 'idle') { n.prio = d / this.size(n.l); want.push(n); }
+      else if (n.state === 'idle') { n.prio = d / 400; want.push(n); }
     };
     const top = this.index.levels - 1;
     for (const k of this.data[top]) { const [i, j] = k.split('_').map(Number); visit(this.node(top, i, j)); }
@@ -187,6 +201,7 @@ export class Terrain3D {
   private unload(n: Node) {
     if (n.mesh) {
       this.group.remove(n.mesh); n.mesh.geometry.dispose();
+      n.mesh.children.forEach((c: any) => c.dispose?.());
       const m = n.mesh.material as THREE.MeshStandardMaterial; m.map?.dispose(); m.dispose();
     }
     n.mesh = undefined; n.heights = undefined; n.state = 'idle';
@@ -202,8 +217,8 @@ export class Terrain3D {
         fetch(base + '.jpg').then((r) => { if (!r.ok) throw new Error(r.statusText); return r.blob(); }),
       ]);
       const N = this.index.n;
-      const la = new DataView(hb).getUint32(0, true);
-      const [hraw, craw] = await Promise.all([inflate(hb.slice(4, 4 + la)), inflate(hb.slice(4 + la))]);
+      const dv = new DataView(hb), la = dv.getUint32(0, true), lb = dv.getUint32(4 + la, true);
+      const [hraw, craw, traw] = await Promise.all([inflate(hb.slice(4, 4 + la)), inflate(hb.slice(8 + la, 8 + la + lb)), inflate(hb.slice(8 + la + lb))]);
       const H = decodeHeights(hraw, N), C = new Uint8Array(craw);
       const bmp = await createImageBitmap(ib);
       const tex = new THREE.Texture(bmp as any);
@@ -212,11 +227,45 @@ export class Terrain3D {
       tex.needsUpdate = true;
       n.heights = H;
       n.mesh = this.buildMesh(n, H, C, tex);
+      if (traw.byteLength >= 10) n.mesh.add(...this.buildTrees(n, H, new Uint8Array(traw)));
       this.group.add(n.mesh);
       n.state = 'ready';
     } catch (e) {
       console.warn('teren3d', n.key, e); n.state = 'failed';
     } finally { this.loads--; }
+  }
+
+  /** Drzewa z NMPT (korony): modele liściaste/iglaste, wysokość i szerokość z danych, kolor z ortofoto. */
+  private buildTrees(n: Node, H: Float32Array, rec: Uint8Array) {
+    const T = TREE_GEO ?? (TREE_GEO = { d: deciduous(), c: conifer() });
+    const N = this.index.n, s = this.size(n.l), step = s / (N - 1), x0 = n.i * s, z0 = n.j * s, unit = (1 << n.l) / 100;
+    const cnt = Math.floor(rec.length / 10);
+    const by: number[][] = [[], []];
+    for (let k = 0; k < cnt; k++) by[rec[k * 10 + 6] ? 1 : 0].push(k);
+    const dv = new DataView(rec.buffer, rec.byteOffset, rec.byteLength);
+    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), p = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0), col = new THREE.Color();
+    const out: THREE.Object3D[] = [];
+    by.forEach((list, t) => {
+      if (!list.length) return;
+      const geo = t ? T.c : T.d;
+      const crowns = new THREE.InstancedMesh(geo.crown, TREE_MAT.crown, list.length), trunks = new THREE.InstancedMesh(geo.trunk, TREE_MAT.trunk, list.length);
+      list.forEach((k, i) => {
+        const o = k * 10, lx = dv.getUint16(o, true) * unit, lz = dv.getUint16(o + 2, true) * unit;
+        const h = rec[o + 4] / 4, r = rec[o + 5] / 10;
+        const c = Math.min(N - 1, Math.round(lx / step)), rr = Math.min(N - 1, Math.round(lz / step));
+        const g = H[rr * N + c];
+        const w = (2 * r) / (t ? 0.6 : 0.68);
+        q.setFromAxisAngle(up, (k * 2.399) % (Math.PI * 2));
+        m.compose(p.set(x0 + lx, g - 0.15, z0 + lz), q, sc.set(w, h, w));
+        crowns.setMatrixAt(i, m); trunks.setMatrixAt(i, m);
+        // kolor korony z ortofoto (sRGB → liniowy), lekko rozjaśniony: na zdjęciu korona jest w cieniu własnym
+        col.setRGB(rec[o + 7] / 255, rec[o + 8] / 255, rec[o + 9] / 255, THREE.SRGBColorSpace).multiplyScalar(1.35);
+        crowns.setColorAt(i, col);
+      });
+      for (const im of [crowns, trunks]) { im.castShadow = n.l === 0; im.receiveShadow = true; im.computeBoundingSphere(); }
+      out.push(crowns, trunks);
+    });
+    return out;
   }
 
   private buildMesh(n: Node, H: Float32Array, C: Uint8Array, tex: THREE.Texture) {
