@@ -452,11 +452,10 @@ def hero_polys(osm):
 def interp_ground(h, unknown, step):
     """Teren pod koronami/budynkami: na siatce ~2 m znane = odsłonięty grunt (minimum w komórce),
     nieznane wypełnione najbliższym i wygładzone iteracjami Jacobiego (rozwiązanie Laplace'a), potem powrót do pełnej siatki."""
-    f = max(1, int(round(2 / step))); n = h.shape[0]
-    m = (n - 1) // f + 1
-    pad = m * f - n
-    hp = np.pad(np.where(unknown, np.inf, h), ((0, pad), (0, pad)), constant_values=np.inf)
-    kn = hp.reshape(m, f, m, f).min(axis=(1, 3))
+    f = max(1, int(round(2 / step))); n, n2 = h.shape
+    m, m2 = (n - 1) // f + 1, (n2 - 1) // f + 1
+    hp = np.pad(np.where(unknown, np.inf, h), ((0, m * f - n), (0, m2 * f - n2)), constant_values=np.inf)
+    kn = hp.reshape(m, f, m2, f).min(axis=(1, 3))
     known = np.isfinite(kn)
     if not known.any(): return h
     idx = nd.distance_transform_edt(~known, return_distances=False, return_indices=True)
@@ -465,7 +464,7 @@ def interp_ground(h, unknown, step):
         avg = 0.25 * (np.roll(g, 1, 0) + np.roll(g, -1, 0) + np.roll(g, 1, 1) + np.roll(g, -1, 1))
         avg[0, :] = g[1, :]; avg[-1, :] = g[-2, :]; avg[:, 0] = g[:, 1]; avg[:, -1] = g[:, -2]
         g = np.where(known, kn, avg)
-    up = nd.zoom(g, f, order=1)[:n, :n]
+    up = nd.zoom(g, f, order=1)[:n, :n2]
     return up.astype(np.float32)
 
 

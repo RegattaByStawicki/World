@@ -1,0 +1,17 @@
+[
+  {
+    "id": "uw", "name": "Zachodniopomorski Urząd Wojewódzki",
+    "at": [[-4609, -3858], [-4636, -3891]],
+    "style": { "wall": "#d2c3a2", "plinth": "#9c9282", "trim": "#e6dcc4", "roof": "#b8644a", "helmet": "#5e6f69", "floors": 5, "bay": 3.7 }
+  },
+  {
+    "id": "mn", "name": "Muzeum Narodowe i Teatr Współczesny",
+    "at": [[-4685, -3736]],
+    "style": { "wall": "#d9cdae", "plinth": "#a09684", "trim": "#ece4cf", "roof": "#b5654c", "helmet": "#5f7a6e", "floors": 3, "bay": 4.2 }
+  },
+  {
+    "id": "am", "name": "Politechnika Morska (Akademia Morska)",
+    "at": [[-4738, -3634], [-4768, -3550]],
+    "style": { "wall": "#cfc2a4", "plinth": "#958b7c", "trim": "#e3dac6", "roof": "#b6604a", "helmet": "#5e6f69", "floors": 4, "bay": 3.6 }
+  }
+]

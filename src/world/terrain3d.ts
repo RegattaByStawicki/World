@@ -152,6 +152,9 @@ export class Terrain3D {
     return out;
   }
 
+  /** Kolejność wczytywania: najpierw poziomy zgrubne (żeby szybko było co pokazać), w poziomie — najbliższe. */
+  private prio(n: Node, d: number) { return d / (SPLIT * this.size(n.l)) - n.l * 0.5; }
+
   private dist(n: Node, p: THREE.Vector3) {
     const s = this.size(n.l), x0 = n.i * s, z0 = n.j * s;
     const dx = Math.max(x0 - p.x, 0, p.x - (x0 + s)), dz = Math.max(z0 - p.z, 0, p.z - (z0 + s));
@@ -172,7 +175,7 @@ export class Terrain3D {
       const d = this.dist(n, p);
       const ch = n.l > this.minL && d < SPLIT * this.size(n.l) ? this.children(n) : [];
       const leaf = !ch.length;
-      if (n.state === 'idle') { n.prio = d / 400 - (leaf ? 0 : 0.5); want.push(n); }   // pośrednie poziomy najpierw (są potrzebne do rysowania)
+      if (n.state === 'idle') { n.prio = this.prio(n, d) - (leaf ? 0 : 0.2); want.push(n); }   // od zgrubnych do szczegółowych, bliższe najpierw
       for (const c of ch) prefetch(c);
     };
     const visit = (n: Node) => {
@@ -185,7 +188,7 @@ export class Terrain3D {
         for (const c of ch) prefetch(c);
       }
       if (n.state === 'ready') vis.add(n);
-      else if (n.state === 'idle') { n.prio = d / 400; want.push(n); }
+      else if (n.state === 'idle') { n.prio = this.prio(n, d); want.push(n); }
     };
     const top = this.index.levels - 1;
     for (const k of this.data.get(top)!) { const [i, j] = k.split('_').map(Number); visit(this.node(top, i, j)); }

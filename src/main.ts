@@ -25,6 +25,7 @@ import { Walker } from './sail/walker';
 import { Terrain3D, punchCovered } from './world/terrain3d';
 import { buildBridges3D } from './world/bridges3d';
 import { Pipeline } from './render/pipeline';
+import { buildHeroes, type Heroes } from './scenes/hero';
 import { SUPPRESS } from './objects/building';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -105,6 +106,7 @@ let reeds: Reeds | null = null;
 let sail: Sailing | null = null;
 let t3d: Terrain3D | null = null;
 let walker: Walker | null = null;
+let heroes: Heroes | null = null;
 
 async function boot() {
   progress.add('meta', 1, 'Dane świata…');
@@ -216,6 +218,15 @@ async function boot() {
   const craneGround = (x: number, z: number) => { const k = `${x.toFixed(0)},${z.toFixed(0)}`; const v = anc?.cranes?.[k] ?? anc?.gantries?.[k]; return v != null ? v : in3d(x, z) ? Math.max(0.6, heightAt(x, z)) : 1.0; };
   scene.add(buildHarborCranes(craneGround));
   scene.add(buildWaly(renderer.capabilities.getMaxAnisotropy(), { terraces: !in3d(-4621, -3697), amRoof: anc?.akademia }));
+  // gmachy nad Odrą: szczegółowe modele (teren pod nimi spłaszczony w danych 3D)
+  if (t3d) {
+    try {
+      const hd = await fetchWithProgress(dataUrl('hero.json'), 'json', () => {});
+      heroes = await buildHeroes(hd, scene.environment);
+      scene.add(heroes.group);
+      console.info('bohaterowie:', hd.buildings.length);
+    } catch (e) { console.warn('bohaterowie:', e); }
+  }
   try {
     const st = await fetchWithProgress(dataUrl('structures.json'), 'json', () => {});
     if (st.length) scene.add(buildStructures(st, (x, z) => heightAt(x, z), rng, in3d, (x, z) => { const v = anc?.cranes?.[`${x.toFixed(0)},${z.toFixed(0)}`]; return v ?? null; }));
@@ -313,7 +324,7 @@ function nearest(x: number, z: number, ok: (x: number, z: number) => boolean, r 
 }
 let picking = false;
 function setupModes() {
-  walker = new Walker(scene, camera, controls, (x, z) => heightAt(x, z), toast);
+  walker = new Walker(scene, camera, controls, (x, z) => heroes?.inside(x, z) ?? heightAt(x, z), toast);
   (window as any).__world.walker = walker;
   const grp = document.querySelector('.top-btns')!;
   const mk = (id: string, label: string, title: string) => { const b = document.createElement('button'); b.id = id; b.className = 'btn'; b.textContent = label; b.title = title; grp.insertBefore(b, $('btn-ports')); return b; };
