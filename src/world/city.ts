@@ -118,7 +118,7 @@ export class City {
   private roofMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, side: THREE.DoubleSide });
   private index = new Map<string, number>();
   private last = 0;
-  constructor(private scene: THREE.Scene, private tile: number, tiles: [number, number, number][], private heightAt: (x: number, z: number) => number) {
+  constructor(private scene: THREE.Scene, private tile: number, tiles: [number, number, number][], private heightAt: (x: number, z: number) => number, private skip: (x: number, z: number) => boolean = () => false) {
     for (const [i, j, n] of tiles) this.index.set(`${i}_${j}`, n);
   }
 
@@ -153,7 +153,8 @@ export class City {
     try {
       const list: B[] = await fetchWithProgress(dataUrl(`city/t_${k}.json`), 'json', () => {});
       const [i, j] = k.split('_').map(Number);
-      const zones = buildTile(list, i * this.tile, j * this.tile, this.heightAt, this.wallMat, this.roofMat);
+      const ox = i * this.tile, oz = j * this.tile;
+      const zones = buildTile(list.filter((b: any) => !this.skip(b.p[0][0] + ox, b.p[0][1] + oz)), ox, oz, this.heightAt, this.wallMat, this.roofMat);
       const group = new THREE.Group(); group.name = 'city:' + k;
       for (const [z, g] of zones) { if (z && this.hidden.has(z)) g.visible = false; group.add(g); }
       this.scene.add(group); this.loaded.set(k, { group, zones });

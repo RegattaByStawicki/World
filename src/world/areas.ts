@@ -24,12 +24,14 @@ export class AreaManager {
     private ctx: { rng: () => number; uTime: { value: number }; aniso: number; tex: (img: ImageBitmap | HTMLImageElement) => THREE.Texture; heightAt: (x: number, z: number) => number },
     private punch: (e: Layer['extent']) => (() => void)[],
     private onZone: (name: string, loaded: boolean) => void = () => {},
+    private covers: (x: number, z: number) => boolean = () => false,
   ) {
     this.toast = document.createElement('div'); this.toast.className = 'toast'; this.toast.hidden = true;
     document.getElementById('hud')!.appendChild(this.toast);
   }
 
   heightAt(x: number, z: number): number | null {
+    if (this.covers(x, z)) return null;
     for (const a of this.loaded.values()) { const h = sampleHeight(a.field, x, z); if (h !== null) return h; }
     return null;
   }
@@ -62,7 +64,10 @@ export class AreaManager {
     const T = meta.tiles; const fr = new Array(T * T + 2).fill(0);
     const prog = () => this.show(`Wczytywanie: ${meta.title} ${Math.round((fr.reduce((s, v) => s + v, 0) / fr.length) * 100)}%`);
     prog();
-    const urls: string[] = []; for (let j = 0; j < T; j++) for (let i = 0; i < T; i++) urls.push(`${base}ortho_${i}_${j}.jpg`);
+    // ile obszaru pokrywa mapa 3D — wtedy teren, drzewa i budynki są z NMPT (ortofoto obszaru niepotrzebne)
+    let cov = 0; for (let a = 0; a < 10; a++) for (let c = 0; c < 10; c++) if (this.covers(meta.extent.x0 + (a + 0.5) * (meta.extent.x1 - meta.extent.x0) / 10, meta.extent.z0 + (c + 0.5) * (meta.extent.z1 - meta.extent.z0) / 10)) cov++;
+    const in3d = cov > 50;
+    const urls: string[] = []; if (!in3d) for (let j = 0; j < T; j++) for (let i = 0; i < T; i++) urls.push(`${base}ortho_${i}_${j}.jpg`);
     try {
       const [h, data, ...imgs] = await Promise.all([
         loadGray(dataUrl(base + 'height.png'), (f) => { fr[0] = f; prog(); }),
@@ -74,19 +79,20 @@ export class AreaManager {
       const field: HeightField = { ...(h as any), layer: meta };
       const group = new THREE.Group(); group.name = 'area:' + meta.name;
       const gw = field.w, gh = field.h;
-      for (let j = 0; j < T; j++) for (let i = 0; i < T; i++) {
+      for (let j = 0; j < T && !in3d; j++) for (let i = 0; i < T; i++) {
         const range = { i0: Math.floor(i * (gw - 1) / T), i1: Math.floor((i + 1) * (gw - 1) / T), j0: Math.floor(j * (gh - 1) / T), j1: Math.floor((j + 1) * (gh - 1) / T) };
         group.add(buildTerrain(field, this.ctx.tex(imgs[j * T + i] as any), [], range));
       }
-      const restore = this.punch(meta.extent);
+      const restore = in3d ? [] : this.punch(meta.extent);
       const entry: Loaded = { meta, field, group, restore, used: performance.now() };
       this.loaded.set(meta.name, entry);  // od teraz heightAt widzi ten obszar
-      const port = withColliderTag('area:' + meta.name, () => buildOsmPort(data as any, { uTime: this.ctx.uTime, aniso: this.ctx.aniso, rng: this.ctx.rng, heightAt: this.ctx.heightAt, motorShare: meta.motorShare }, undefined, WALY_OVERRIDES));
+      const port = withColliderTag('area:' + meta.name, () => buildOsmPort(data as any, { uTime: this.ctx.uTime, aniso: this.ctx.aniso, rng: this.ctx.rng, heightAt: this.ctx.heightAt, motorShare: meta.motorShare, noBuildingsAt: this.covers }, undefined, WALY_OVERRIDES));
       group.add(port.group);
       const blds: [number, number][][] = (data as any).buildings.map((b: any) => b.outer);
       const tr = ((data as any).trees as [number, number, number][]).filter(([x, z]) => this.ctx.heightAt(x, z) > 0.3 && !insideWaly(x, z) && !blds.some((pg) => pointInPoly(x, z, pg)))
         .slice(0, QUALITY.mobile ? 1200 : 3000);
-      group.add(buildTrees(tr, (x, z) => Math.max(this.ctx.heightAt(x, z), 0.5), this.ctx.rng));
+      const tr2 = tr.filter(([x, z]) => !this.covers(x, z));
+      if (tr2.length) group.add(buildTrees(tr2, (x, z) => Math.max(this.ctx.heightAt(x, z), 0.5), this.ctx.rng));
       this.scene.add(group);
       this.onZone(meta.name, true);
       console.info(`obszar ${meta.name}:`, port.piers, 'odcinków pomostów,', port.yachts, 'jachtów,', port.buildings, 'budynków');

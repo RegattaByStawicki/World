@@ -9,7 +9,7 @@ export interface Structure { k: string; at: [number, number]; o?: [number, numbe
 
 const CRANE_COL = [0x3f9a5a, 0x2e8b57, 0xd8b23a, 0xe0b52a, 0x5f8f6a, 0xcfcab9];
 
-export function buildStructures(list: Structure[], heightAt: (x: number, z: number) => number, rng: () => number) {
+export function buildStructures(list: Structure[], heightAt: (x: number, z: number) => number, rng: () => number, inMap3d: (x: number, z: number) => boolean = () => false, ground?: (x: number, z: number) => number | null) {
   const b = new Batcher();
   const box = new THREE.BoxGeometry(1, 1, 1), cyl = new THREE.CylinderGeometry(1, 1, 1, 20);
   const paint = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.6, metalness: 0.3 });
@@ -29,7 +29,9 @@ export function buildStructures(list: Structure[], heightAt: (x: number, z: numb
   };
   const counts: Record<string, number> = {};
   for (const s of list) {
-    const [x, z] = s.at; const g = Math.max(0.6, heightAt(x, z));
+    const [x, z] = s.at;
+    if (s.k !== 'crane' && inMap3d(x, z)) continue;
+    const g = ground?.(x, z) ?? Math.max(0.6, heightAt(x, z));
     counts[s.k] = (counts[s.k] ?? 0) + 1;
     if (s.k === 'crane') {
       // dźwig portalowy (wspólny model z src/objects/cranes.ts), wysięgnik nad wodę; pomijamy te, które stoją już ręcznie

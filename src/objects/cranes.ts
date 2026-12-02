@@ -264,11 +264,11 @@ export const GANTRIES: { a: [number, number]; b: [number, number]; h: number; te
   { a: [-3639, -5119], b: [-3579, -5026], h: 46 },
 ];
 
-export function buildHarborCranes(ground = 1.0) {
+export function buildHarborCranes(groundAt: (x: number, z: number) => number = () => 1.0) {
   const b = new Batcher(); registerCranes(b);
   for (const c of HARBOR_CRANES) {
     const L = Math.hypot(c.d[0], c.d[1]);
-    addCrane(b, c.k, c.at[0], ground, c.at[1], c.d[0] / L, c.d[1] / L, c.c, c.s ?? 1);
+    addCrane(b, c.k, c.at[0], groundAt(c.at[0], c.at[1]), c.at[1], c.d[0] / L, c.d[1] / L, c.c, c.s ?? 1);
   }
   const g = b.build(); g.name = 'dzwigi';
   const pm = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.35, color: YELLOW });
@@ -289,7 +289,7 @@ export function buildHarborCranes(ground = 1.0) {
         grp.add(pl);
       }
     }
-    grp.position.set((s.a[0] + s.b[0]) / 2, ground, (s.a[1] + s.b[1]) / 2);
+    grp.position.set((s.a[0] + s.b[0]) / 2, groundAt((s.a[0] + s.b[0]) / 2, (s.a[1] + s.b[1]) / 2), (s.a[1] + s.b[1]) / 2);
     grp.rotation.y = Math.atan2(s.b[0] - s.a[0], s.b[1] - s.a[1]);
     g.add(grp);
   }

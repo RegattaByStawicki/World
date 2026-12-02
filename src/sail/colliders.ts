@@ -17,6 +17,16 @@ export function addSegs(list: SegC[]) { if (!segs.has(tag)) segs.set(tag, []); s
 export function addBox(b: BoxC) { if (!boxes.has(tag)) boxes.set(tag, []); boxes.get(tag)!.push(b); }
 export function clearColliders(t: string) { segs.delete(t); boxes.delete(t); }
 
+/** Wysokość pokładu pomostu w punkcie (dla chodzenia), albo null, gdy to nie pomost. */
+export function pierDeckAt(x: number, z: number): number | null {
+  for (const list of segs.values()) for (const s of list) {
+    const dx = s.b[0] - s.a[0], dz = s.b[1] - s.a[1], L2 = dx * dx + dz * dz || 1;
+    const t = Math.max(0, Math.min(1, ((x - s.a[0]) * dx + (z - s.a[1]) * dz) / L2));
+    if (Math.hypot(s.a[0] + dx * t - x, s.a[1] + dz * t - z) < s.width / 2 + 0.1) return 0.7;
+  }
+  return null;
+}
+
 /** Najbliższa przeszkoda dla punktu (x,z) z promieniem r: zwraca wektor wypchnięcia (nx,nz) i głębokość, albo null. */
 export function hitObstacle(x: number, z: number, r: number): { nx: number; nz: number; depth: number } | null {
   let best: { nx: number; nz: number; depth: number } | null = null;

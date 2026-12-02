@@ -56,8 +56,12 @@ export interface BuildingSpec {
   wall: string; roofColor: string; tiles?: boolean; facade?: Facade;
 }
 
+/** Gdzie budynki są już w mapie 3D (NMPT) — ręczne bryły pomijamy. */
+export const SUPPRESS: { at: ((x: number, z: number) => boolean) | null } = { at: null };
+
 export function buildBuilding(s: BuildingSpec, aniso = 4): THREE.Group {
   const grp = new THREE.Group();
+  if (SUPPRESS.at?.(s.x, s.z)) return grp;
   const fh = s.floorH ?? 3, H = s.floors * fh, y0 = s.ground ?? 0.9;
   const facade = s.facade ?? 'house';
   const wallMat = new THREE.MeshStandardMaterial({ map: facadeTexture(s.wall, facade, aniso), roughness: 0.9 });

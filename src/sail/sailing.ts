@@ -100,7 +100,10 @@ function buildYacht() {
   g.fillStyle = '#1d3f7a'; g.font = 'bold 44px Arial'; g.textAlign = 'center'; g.fillText('POL 19', 64, 46);
   const num = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 0.8), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), transparent: true, side: THREE.DoubleSide, depthWrite: false }));
   num.rotation.y = Math.PI / 2; num.position.set(0.02, (mastTop.y - boomY) * 0.55, boomL * 0.28); boom.add(num);
-  return { root, heel, boom, main, jib, jibMesh, jibAxis, num };
+  // grot zwinięty na bomie (pod pokrowcem) — widoczny przy pracy na silniku
+  const furled = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.14, boomL * 0.92, 10).rotateX(Math.PI / 2).translate(0, 0.2, boomL * 0.47), new THREE.MeshStandardMaterial({ color: 0x1f4f8a, roughness: 0.8 }));
+  furled.visible = false; boom.add(furled);
+  return { root, heel, boom, main, jib, jibMesh, jibAxis, num, furled };
 }
 
 export interface SailHud { speed: HTMLElement; course: HTMLElement; twa: HTMLElement; wind: HTMLElement; arrow: HTMLElement; trim: HTMLElement; trimBar: HTMLElement; trimOpt: HTMLElement }
@@ -110,6 +113,9 @@ export class Sailing {
   readonly yacht = buildYacht();
   // stan
   x = 0; z = 0; heading = 30; v = 0; vl = 0; heelDeg = 0; boom = 30; sheet = 30; rudder = 0;
+  engine = false; throttle = 0;
+  onEnterKey: (() => void) | null = null;
+  parked = false;
   windFrom = 305; tws0 = 12; tws = 12; private wt = 0; private boomSide = 1; private flutter = 0;
   private keys = new Set<string>();
   private touch = { left: false, right: false, in: false, out: false };
@@ -127,9 +133,11 @@ export class Sailing {
     this.toast = document.createElement('div'); this.toast.className = 'toast'; this.toast.hidden = true;
     document.getElementById('hud')!.appendChild(this.toast);
     addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') { e.preventDefault(); this.toggle(); return; }
+      if (e.key === 'Enter') { e.preventDefault(); if (this.onEnterKey) this.onEnterKey(); else this.toggle(); return; }
       if (!this.active) return;
       if (e.key === 'Escape') { this.exit(); return; }
+      if (e.key === 'm' || e.key === 'M') { this.setEngine(!this.engine); return; }
+      if (e.key === ' ' && this.engine) { e.preventDefault(); this.throttle = 0; return; }
       if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'a', 'd', 'w', 's', 'A', 'D', 'W', 'S'].includes(e.key)) { e.preventDefault(); this.keys.add(e.key.toLowerCase()); }
     });
     addEventListener('keyup', (e) => this.keys.delete(e.key.toLowerCase()));
@@ -181,20 +189,41 @@ export class Sailing {
 
   toggle() { if (this.active) this.exit(); else this.enter(); }
 
+  setEngine(on: boolean) {
+    this.engine = on; this.throttle = 0;
+    const b = document.getElementById('btn-engine'); if (b) b.textContent = on ? '⛵ Żagle' : '⚙ Silnik';
+    document.querySelectorAll<HTMLElement>('#sail-ui .pad[data-k=in] small').forEach((e) => (e.textContent = on ? 'gaz +' : 'wybierz'));
+    document.querySelectorAll<HTMLElement>('#sail-ui .pad[data-k=out] small').forEach((e) => (e.textContent = on ? 'gaz −' : 'luzuj'));
+    this.say(on ? 'Silnik włączony — żagle zwinięte' : 'Żagle postawione — silnik wyłączony');
+  }
+
+  /** Przeniesienie jachtu w dowolne miejsce na wodzie (tryb testowy). Zwraca false, jeśli to ląd. */
+  placeAt(x: number, z: number) {
+    if (this.heightAt(x, z) >= -0.6) return false;
+    if (!this.active) { this.enter({ x, z, heading: this.heading }); return true; }
+    const dx = x - this.x, dz = z - this.z;
+    this.x = x; this.z = z; this.v = 0; this.vl = 0;
+    this.camera.position.x += dx; this.camera.position.z += dz; this.controls.target.x += dx; this.controls.target.z += dz;
+    this.say('Jacht przeniesiony');
+    return true;
+  }
+  get pos() { return { x: this.x, z: this.z }; }
+
   /** Start: przy pomoście Centrum Żeglarskiego, na wolnej wodzie, dziobem ku jezioru. */
-  enter() {
+  enter(at?: { x: number; z: number; heading?: number }) {
     const free = (x: number, z: number) => {
       for (const [dx, dz] of [[0, 0], [5, 0], [-5, 0], [0, 5], [0, -5], [4, 4], [-4, -4], [4, -4], [-4, 4]]) {
         if (this.heightAt(x + dx, z + dz) >= -0.6 || hitObstacle(x + dx, z + dz, 1.5)) return false;
       }
       return true;
     };
-    let sx = 112, sz = -150;
-    outer: for (let r = 0; r < 120; r += 4) for (let k = 0; k < Math.max(1, r); k++) {
-      const a = (k / Math.max(1, r)) * Math.PI * 2, x = 112 + Math.cos(a) * r, z = -150 + Math.sin(a) * r;
+    const cx0 = at?.x ?? 112, cz0 = at?.z ?? -150;
+    let sx = cx0, sz = cz0;
+    outer: for (let r = 0; r < 160; r += 4) for (let k = 0; k < Math.max(1, r); k++) {
+      const a = (k / Math.max(1, r)) * Math.PI * 2, x = cx0 + Math.cos(a) * r, z = cz0 + Math.sin(a) * r;
       if (free(x, z)) { sx = x; sz = z; break outer; }
     }
-    this.x = sx; this.z = sz; this.heading = 20; this.v = 1.2 * KN; this.vl = 0; this.heelDeg = 0;
+    this.x = sx; this.z = sz; this.heading = at?.heading ?? (at ? this.heading : 20); this.v = at ? 0 : 1.2 * KN; this.vl = 0; this.heelDeg = 0;
     const twa = wrap180(this.windFrom - this.heading); this.sheet = optSail(twa); this.boom = this.sheet; this.boomSide = -Math.sign(twa) || 1;
     this.active = true; this.yacht.root.visible = true;
     const c = this.controls;
@@ -210,16 +239,17 @@ export class Sailing {
     document.getElementById('hint')!.style.opacity = '1';
     document.getElementById('hint')!.textContent = matchMedia('(pointer: coarse)').matches
       ? '◀ ▶ ster · wybierz / luzuj — szoty · przeciągnij — rozglądanie'
-      : '← → ster · ↑ wybierz / ↓ luzuj szoty · Enter — wyjdź · mysz — rozglądanie';
+      : '← → ster · ↑ wybierz / ↓ luzuj szoty · M — silnik · Enter — wyjdź · mysz — rozglądanie';
     setTimeout(() => (document.getElementById('hint')!.style.opacity = '0'), 9000);
-    document.getElementById('place-name')!.textContent = 'Na wodzie — Jezioro Dąbie';
+    document.getElementById('place-name')!.textContent = 'Na wodzie';
     document.getElementById('place-sub')!.textContent = `wiatr z ${Math.round(this.windFrom)}° (NW), ${this.tws0} kn`;
     this.onChange(true);
   }
 
-  exit() {
+  /** keepBoat: jacht zostaje na wodzie (np. zejście na ląd) — można do niego wrócić. */
+  exit(keepBoat = false) {
     if (!this.active) return;
-    this.active = false; this.yacht.root.visible = false; this.keys.clear();
+    this.active = false; this.yacht.root.visible = keepBoat; this.parked = keepBoat; this.keys.clear();
     const c = this.controls;
     if (this.saved) { c.minDistance = this.saved.min; c.maxDistance = this.saved.max; c.zoomToCursor = this.saved.ztc; c.maxPolarAngle = this.saved.maxPolar; }
     c.listenToKeyEvents(window);
@@ -245,50 +275,57 @@ export class Sailing {
     const want = (right ? 1 : 0) - (left ? 1 : 0);
     this.rudder += (want - this.rudder) * Math.min(1, dt * (want ? 3.5 : 5));
     const sIn = k.has('arrowup') || k.has('w') || T.in, sOut = k.has('arrowdown') || k.has('s') || T.out;
-    if (sIn) this.sheet = Math.max(3, this.sheet - 28 * dt);
-    if (sOut) this.sheet = Math.min(88, this.sheet + 28 * dt);
+    if (this.engine) {
+      if (sIn) this.throttle = Math.min(1, this.throttle + 0.6 * dt);
+      if (sOut) this.throttle = Math.max(-1, this.throttle - 0.6 * dt);
+    } else {
+      if (sIn) this.sheet = Math.max(3, this.sheet - 28 * dt);
+      if (sOut) this.sheet = Math.min(88, this.sheet + 28 * dt);
+    }
     // skręt: zależny od prędkości (bez prędkości ster nie działa)
     const sp = Math.abs(this.v) / KN;
-    const rate = 22 * this.rudder * Math.min(1, 0.25 + sp / 3.5) * (this.v < -0.8 * KN ? -1 : 1);   // ster odwrotnie dopiero przy wyraźnym biegu wstecz
+    const wash = this.engine ? Math.abs(this.throttle) * 2.5 : 0;   // strumień zaśrubowy: ster działa też w miejscu
+    const rate = 22 * this.rudder * Math.min(1, 0.25 + (sp + wash) / 3.5) * (this.v < -0.8 * KN ? -1 : 1);   // ster odwrotnie dopiero przy wyraźnym biegu wstecz
     const prevTwa = wrap180(wf - this.heading);
     // w łopocie bez prędkości wiatr spycha dziób na jedną z burt (jacht sam „odpada”)
-    const irons = Math.abs(prevTwa) < 34 ? Math.max(0, 1 - sp / 2) * (1 - Math.abs(this.rudder)) : 0;
+    const irons = !this.engine && Math.abs(prevTwa) < 34 ? Math.max(0, 1 - sp / 2) * (1 - Math.abs(this.rudder)) : 0;
     const fall = -Math.sign(prevTwa || 1) * 5 * irons;
     this.heading = (this.heading + (rate + fall) * dt + 360) % 360;
     const twa = wrap180(wf - this.heading), atwa = Math.abs(twa);
     // strona żagli: zawsze po zawietrznej; przerzucenie przy przejściu linii wiatru (zwrot przez sztag / rufę)
     const side = -Math.sign(twa) || this.boomSide;
-    if (side !== this.boomSide) {
+    if (side !== this.boomSide && !this.engine) {
       if (atwa > 120 || Math.abs(prevTwa) > 120) this.say('Zwrot przez rufę — bom przeleciał na drugą burtę!');
       else this.say('Zwrot przez sztag');
       this.boomSide = side;
     }
     // bom: szot ogranicza kąt; żagiel nie wychodzi dalej niż linia wiatru (łopocze)
     const free = Math.max(0, atwa - 8);
-    const target = Math.min(this.sheet, free, 88);
+    const target = this.engine ? 0 : Math.min(this.sheet, free, 88);
     this.boom += (target * this.boomSide - this.boom) * Math.min(1, dt * (Math.abs(target * this.boomSide - this.boom) > 60 ? 6 : 2.5));
     // sprawność trymu
     const opt = optSail(twa);
     let eff: number;
     const luff = this.sheet > opt + 12 || free < 6;
-    if (atwa < 32) eff = 0;                                        // w łopocie (martwy kąt)
+    if (this.engine) eff = 0;
+    else if (atwa < 32) eff = 0;                                        // w łopocie (martwy kąt)
     else if (this.sheet > opt) eff = Math.max(0.05, 1 - Math.pow((this.sheet - opt) / 22, 2));   // za luźno — żagiel łopocze
     else eff = Math.max(0.2, 1 - Math.pow((opt - this.sheet) / 30, 2));                         // przebrany — hamuje i przechyla
     const over = this.sheet < opt - 6 ? Math.min(1, (opt - this.sheet - 6) / 25) : 0;
-    this.flutter = luff || atwa < 34 ? 1 : Math.max(0, this.flutter - dt * 2);
+    this.flutter = !this.engine && (luff || atwa < 34) ? 1 : Math.max(0, this.flutter - dt * 2);
     // prędkość z biegunowej, bezwładność
     const hullSpeed = 7.4;
-    const vt = hullSpeed * Math.tanh((polar(twa) * this.tws * eff) / hullSpeed) * KN;
-    const acc = vt > this.v ? 0.22 : atwa < 34 ? 0.2 : 0.12;
+    const vt = this.engine ? (this.throttle >= 0 ? this.throttle * 6.5 : this.throttle * 3.2) * KN : hullSpeed * Math.tanh((polar(twa) * this.tws * eff) / hullSpeed) * KN;
+    const acc = this.engine ? 0.35 : vt > this.v ? 0.22 : atwa < 34 ? 0.2 : 0.12;
     this.v += (vt - this.v) * Math.min(1, dt * acc);
     // opór steru przy mocnym wychyleniu
     this.v *= 1 - Math.abs(this.rudder) * 0.06 * dt;
     // przechył: siła boczna rośnie na ostrych kursach, z siłą wiatru i przy przebranym żaglu
     const side_f = atwa < 34 ? 0.1 : atwa < 100 ? 1 - (atwa - 40) / 120 : Math.max(0, (180 - atwa) / 160);
-    const heelT = THREE.MathUtils.clamp(26 * Math.pow(this.tws / 16, 1.4) * side_f * (0.4 + 0.6 * eff + 0.5 * over), 0, 32) * (-this.boomSide);
+    const heelT = this.engine ? 0 : THREE.MathUtils.clamp(26 * Math.pow(this.tws / 16, 1.4) * side_f * (0.4 + 0.6 * eff + 0.5 * over), 0, 32) * (-this.boomSide);
     this.heelDeg += (heelT - this.heelDeg) * Math.min(1, dt * 1.2);
     // dryf (znoszenie) na zawietrzną: większy na ostrych kursach i przy małej prędkości
-    const leewayT = (atwa < 34 ? 0.25 : (0.06 + 0.1 * side_f) * (0.4 + 0.6 * Math.min(1, sp / 4))) * this.tws / 12 * KN * (this.boomSide);
+    const leewayT = this.engine ? -Math.sin(twa * D2R) * 0.08 * this.tws / 12 * KN : (atwa < 34 ? 0.25 : (0.06 + 0.1 * side_f) * (0.4 + 0.6 * Math.min(1, sp / 4))) * this.tws / 12 * KN * (this.boomSide);
     this.vl += (leewayT * Math.max(0.5, 1 - sp / 10) - this.vl) * Math.min(1, dt * 0.8);
     // ruch (boczny wektor: na prawą burtę = (-fz, fx))
     const [fx, fz] = this.fwd(), sx = -fz, sz = fx;
@@ -330,6 +367,7 @@ export class Sailing {
     Y.root.position.set(this.x, bob, this.z);
     Y.root.rotation.set(0, -this.heading * D2R, 0);
     Y.heel.rotation.set(0.012 * Math.sin(time * 1.1) - Math.min(0.03, this.v * 0.004), 0, this.heelDeg * D2R, 'YXZ');
+    Y.main.visible = Y.jibMesh.visible = Y.num.visible = !this.engine; Y.furled.visible = this.engine;
     const flap = this.flutter * (0.12 * Math.sin(time * 23) + 0.06 * Math.sin(time * 37));
     Y.boom.rotation.y = this.boom * D2R + flap * 0.15;
     Y.main.scale.x = this.boomSide * (1 - this.flutter * 0.7) + flap;
@@ -356,11 +394,11 @@ export class Sailing {
     H.twa.title = twa > 0 ? 'wiatr z prawej burty' : 'wiatr z lewej burty';
     H.wind.textContent = this.tws.toFixed(0);
     H.arrow.style.transform = `rotate(${twa + 180}deg)`;     // strzałka: skąd wieje względem dziobu (dziób = góra)
-    const tr = atwa < 34 ? 'w łopocie — odpadnij!' : this.sheet > opt + 6 ? 'za luźno — wybierz ↑' : this.sheet < opt - 6 ? 'przebrany — luzuj ↓' : 'trym dobry';
+    const tr = this.engine ? `silnik: ${this.throttle > 0.02 ? 'naprzód' : this.throttle < -0.02 ? 'wstecz' : 'luz'} ${Math.round(Math.abs(this.throttle) * 100)}% (↑/↓, spacja = luz)` : atwa < 34 ? 'w łopocie — odpadnij!' : this.sheet > opt + 6 ? 'za luźno — wybierz ↑' : this.sheet < opt - 6 ? 'przebrany — luzuj ↓' : 'trym dobry';
     H.trim.textContent = tr;
-    H.trim.className = atwa < 34 || Math.abs(this.sheet - opt) > 12 ? 'bad' : Math.abs(this.sheet - opt) > 6 ? 'warn' : 'ok';
-    H.trimBar.style.left = (this.sheet / 90 * 100) + '%';
-    H.trimOpt.style.left = (opt / 90 * 100) + '%';
+    H.trim.className = this.engine ? 'ok' : atwa < 34 || Math.abs(this.sheet - opt) > 12 ? 'bad' : Math.abs(this.sheet - opt) > 6 ? 'warn' : 'ok';
+    H.trimBar.style.left = this.engine ? ((this.throttle + 1) / 2 * 100) + '%' : (this.sheet / 90 * 100) + '%';
+    H.trimOpt.style.left = this.engine ? '50%' : (opt / 90 * 100) + '%';
     if (this.toastT > 0) { this.toastT -= dt; if (this.toastT <= 0) this.toast.hidden = true; }
   }
 }

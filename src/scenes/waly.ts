@@ -281,15 +281,15 @@ export function insideWaly(x: number, z: number) {
   return Math.abs(u) < 88 && v > -54 && v < 56;
 }
 
-export function buildWaly(aniso: number) {
+export function buildWaly(aniso: number, opts: { terraces?: boolean; amRoof?: number | null } = {}) {
   const g = new THREE.Group(); g.name = 'waly';
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, metalness: 0.05 });
   const steel = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, metalness: 0.35 });
-  for (const [geo, m] of [[terraces(), mat], [mostDlugi(), mat], ...RAIL_BRIDGES.map((p) => [railTruss(p), steel])] as [THREE.BufferGeometry, THREE.Material][]) {
+  for (const [geo, m] of [...(opts.terraces !== false ? [[terraces(), mat]] : []), [mostDlugi(), mat], ...RAIL_BRIDGES.map((p) => [railTruss(p), steel])] as [THREE.BufferGeometry, THREE.Material][]) {
     const mesh = new THREE.Mesh(geo, m); mesh.castShadow = mesh.receiveShadow = true; g.add(mesh);
   }
   // „AKADEMIA MORSKA” na wschodnim skrzydle (krawędź obrysu z OSM od strony rzeki), na szczycie dachu mansardowego
-  g.add(roofSign('AKADEMIA MORSKA', [-4731, -3620.1], [-4744.7, -3582.8], 0.9 + 16 + 4.5, 3.2, 4.6));
+  g.add(roofSign('AKADEMIA MORSKA', [-4731, -3620.1], [-4744.7, -3582.8], opts.amRoof != null ? opts.amRoof - 1.2 : 0.9 + 16 + 4.5, 3.2, 4.6));
   void aniso;
   return g;
 }

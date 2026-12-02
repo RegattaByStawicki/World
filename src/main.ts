@@ -21,6 +21,10 @@ import { Reeds } from './world/reeds';
 import { buildHarborCranes } from './objects/cranes';
 import { buildWaly, replacedByManualBridge } from './scenes/waly';
 import { Sailing } from './sail/sailing';
+import { Walker } from './sail/walker';
+import { Terrain3D, punchCovered } from './world/terrain3d';
+import { buildBridges3D } from './world/bridges3d';
+import { SUPPRESS } from './objects/building';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const fill = $('loader-fill'), pctEl = $('loader-pct'), txt = $('loader-text');
@@ -91,6 +95,8 @@ let areas: AreaManager | null = null;
 let city: City | null = null;
 let reeds: Reeds | null = null;
 let sail: Sailing | null = null;
+let t3d: Terrain3D | null = null;
+let walker: Walker | null = null;
 
 async function boot() {
   progress.add('meta', 1, 'Dane świata…');
@@ -99,6 +105,7 @@ async function boot() {
   progress.add('h', 1, 'Model terenu…');
   progress.add('lake', 3, 'Jezioro Dąbie — brzeg i teren (OSM)…');
   progress.add('west', 6, 'Mariny LOK, AZS, YKP, Pogoń (GUGiK + OSM)…');
+  progress.add('t3d', 4, 'Mapa 3D: Dąbie, Odra, port (NMPT + ortofoto GUGiK)…');
   progress.add('build', 3, 'Budowanie sceny…');
 
   const meta: WorldMeta = await fetchWithProgress(dataUrl('world.json'), 'json', (f) => progress.set('meta', f));
@@ -133,9 +140,15 @@ async function boot() {
     ]);
     westF = { ...(wh as any), layer: meta.west }; westOsm = wo; westTiles = imgs as any;
   } else progress.set('west', 1);
+  // mapa 3D (NMPT 1 m + ortofoto 0.25 m) — jeśli dane są w buildzie
+  t3d = new Terrain3D(scene, renderer.capabilities.getMaxAnisotropy());
+  try { await t3d.init((f) => progress.set('t3d', f)); } catch (e) { console.warn('mapa 3D niedostępna:', e); t3d = null; progress.set('t3d', 1); }
+  const in3d = (x: number, z: number) => !!t3d && t3d.covers(x, z);
+  SUPPRESS.at = in3d;
   const outer = meta.lake ?? meta.region;
-  heightAt = (x, z) => sampleHeight(czF, x, z) ?? (westF ? sampleHeight(westF, x, z) : null) ?? areas?.heightAt(x, z) ?? sampleHeight(rgF, x, z) ?? (lakeF ? sampleHeight(lakeF, x, z) : null)
+  const oldHeight = (x: number, z: number) => sampleHeight(czF, x, z) ?? (westF ? sampleHeight(westF, x, z) : null) ?? areas?.heightAt(x, z) ?? sampleHeight(rgF, x, z) ?? (lakeF ? sampleHeight(lakeF, x, z) : null)
     ?? (z > outer.extent.z1 || x < outer.extent.x0 || x > outer.extent.x1 || z < outer.extent.z0 ? 0.6 : -3);
+  heightAt = (x, z) => (in3d(x, z) ? t3d!.heightAt(x, z) : null) ?? oldHeight(x, z);
 
   const tex = (img: ImageBitmap | HTMLImageElement) => {
     const t = new THREE.Texture(img as any); t.colorSpace = THREE.SRGBColorSpace;
@@ -161,16 +174,21 @@ async function boot() {
   if (lakeF && lakeImg) { lakeMesh = buildTerrain(lakeF, tex(lakeImg), [meta.region.extent]); scene.add(lakeMesh); }
   if ((meta as any).city) {
     const cm = (meta as any).city;
-    city = new City(scene, cm.tile, cm.tiles, (x, z) => heightAt(x, z));
+    city = new City(scene, cm.tile, cm.tiles, (x, z) => heightAt(x, z), in3d);
   }
   const farLand = buildFarLand(outer);
   const farPunch: THREE.Mesh[] = farLand.userData.punchable;
   if (meta.areas?.length) {
     areas = new AreaManager(scene, meta.areas, { rng, uTime, aniso: renderer.capabilities.getMaxAnisotropy(), tex, heightAt: (x, z) => heightAt(x, z) },
       (e) => [regionMesh, ...(lakeMesh ? [lakeMesh] : []), ...farPunch].map((m) => punchHole(m, e)),
-      (name, loaded) => city?.setZoneHidden(name, loaded));
+      (name, loaded) => city?.setZoneHidden(name, loaded), in3d);
   }
   scene.add(farLand);
+  if (t3d) {
+    const old: THREE.Mesh[] = [regionMesh, ...(lakeMesh ? [lakeMesh] : []), ...farPunch];
+    scene.traverse((o: any) => { if (o.isMesh && o.geometry?.attributes?.uv && o !== regionMesh && o !== lakeMesh && !farPunch.includes(o) && o.parent === scene && o.material?.map) old.push(o); });
+    for (const m of old) punchCovered(m, in3d);
+  }
   reeds = new Reeds(scene, uTime, (x, z) => heightAt(x, z));
   progress.set('build', 0.35); await nextFrame();
 
@@ -179,19 +197,25 @@ async function boot() {
   progress.set('build', 0.5); await nextFrame();
   try {
     const br = await fetchWithProgress(dataUrl('bridges.json'), 'json', () => {});
-    scene.add(buildBridges(br.filter((b: any) => !replacedByManualBridge(b.pts)), (x, z) => heightAt(x, z)));
+    scene.add(buildBridges(br.filter((b: any) => !replacedByManualBridge(b.pts) && !b.pts.some(([x, z]: [number, number]) => in3d(x, z))), (x, z) => heightAt(x, z)));
+    if (t3d) {
+      const b3 = await fetchWithProgress(dataUrl('t3d/bridges.json'), 'json', () => {});
+      scene.add(buildBridges3D(b3.filter((b: any) => !replacedByManualBridge(b.p.map((q: number[]) => [q[0], q[1]])))));
+    }
   } catch (e) { console.warn('mosty:', e); }
   scene.add(buildShips(SHIPS, uTime));
-  scene.add(buildHarborCranes());
-  scene.add(buildWaly(renderer.capabilities.getMaxAnisotropy()));
+  const anc = t3d?.index.anchors;
+  const craneGround = (x: number, z: number) => { const k = `${x.toFixed(0)},${z.toFixed(0)}`; const v = anc?.cranes?.[k] ?? anc?.gantries?.[k]; return v != null ? v : in3d(x, z) ? Math.max(0.6, heightAt(x, z)) : 1.0; };
+  scene.add(buildHarborCranes(craneGround));
+  scene.add(buildWaly(renderer.capabilities.getMaxAnisotropy(), { terraces: !in3d(-4621, -3697), amRoof: anc?.akademia }));
   try {
     const st = await fetchWithProgress(dataUrl('structures.json'), 'json', () => {});
-    if (st.length) scene.add(buildStructures(st, (x, z) => heightAt(x, z), rng));
+    if (st.length) scene.add(buildStructures(st, (x, z) => heightAt(x, z), rng, in3d, (x, z) => { const v = anc?.cranes?.[`${x.toFixed(0)},${z.toFixed(0)}`]; return v ?? null; }));
   } catch (e) { console.warn('struktury:', e); }
   progress.set('build', 0.55); await nextFrame();
   let westBuildings: [number, number][][] = [];
   if (westOsm) {
-    const wp = buildOsmPort(westOsm, { uTime, aniso: renderer.capabilities.getMaxAnisotropy(), rng, heightAt, motorShare: 0.35 }, undefined, OSM_OVERRIDES, OSM_REPLACED);
+    const wp = buildOsmPort(westOsm, { uTime, aniso: renderer.capabilities.getMaxAnisotropy(), rng, heightAt, motorShare: 0.35, noBuildingsAt: in3d }, undefined, OSM_OVERRIDES, OSM_REPLACED);
     scene.add(wp.group);
     westBuildings = westOsm.buildings.map((b: any) => b.outer);
     console.info('west:', wp.piers, 'odcinków pomostów,', wp.yachts, 'jachtów,', wp.buildings, 'budynków');
@@ -208,7 +232,7 @@ async function boot() {
   const inWest = (x: number, z: number) => !!wE && x > wE.x0 && x < wE.x1 && z > wE.z0 && z < wE.z1;
   const rgTrees = meta.region.trees.filter(([x, z]) => !inCz(x, z) && !inWest(x, z) && heightAt(x, z) > 0.3 && !LANDMARK_RECTS.some((r) => insideRect(x, z, r))).slice(0, QUALITY.regionTrees);
   const westTrees = (meta.west?.trees ?? []).filter(([x, z]) => heightAt(x, z) > 0.3 && !westBuildings.some((pg) => pointInPoly(x, z, pg)) && !LANDMARK_RECTS.some((r) => insideRect(x, z, r)));
-  scene.add(buildTrees([...czTrees, ...westTrees, ...rgTrees], (x, z) => Math.max(heightAt(x, z), 0.5), rng));
+  scene.add(buildTrees([...czTrees, ...westTrees, ...rgTrees].filter(([x, z]) => !in3d(x, z)), (x, z) => Math.max(heightAt(x, z), 0.5), rng));
   $('attrib').textContent = [meta.osmAttribution, meta.attribution].filter(Boolean).join(' · ');
   if (meta.marinas?.length) {
     const osmPorts = portsFromOsm(meta.marinas);
@@ -226,6 +250,7 @@ async function boot() {
   setupPorts();
   sail = new Sailing(scene, camera, controls, (x, z) => heightAt(x, z), (on) => { flight = null; $('ports').hidden = true; void on; });
   (window as any).__world.sail = sail;
+  setupModes();
   const hp2 = new URLSearchParams(location.hash.slice(1)).get('port') ?? location.hash.slice(1);
   const start = PORTS.find((p) => p.id === hp2);
   if (start) { flyTo(start); if (flight) flight.dur = 1; }
@@ -263,6 +288,101 @@ function setupPorts() {
   $('btn-ports').onclick = () => (panel.hidden = !panel.hidden);
 }
 
+// ---------- tryby: żeglowanie / spacer / przenoszenie (testy) ----------
+function toast(t: string) {
+  let el = document.getElementById('mode-toast');
+  if (!el) { el = document.createElement('div'); el.id = 'mode-toast'; el.className = 'toast'; $('hud').appendChild(el); }
+  el.textContent = t; el.hidden = false; clearTimeout((el as any)._t); (el as any)._t = setTimeout(() => (el!.hidden = true), 2600);
+}
+/** Najbliższy punkt spełniający warunek (spirala), do r m. */
+function nearest(x: number, z: number, ok: (x: number, z: number) => boolean, r = 300) {
+  if (ok(x, z)) return { x, z };
+  for (let d = 2; d <= r; d += 2) for (let k = 0; k < Math.max(8, d); k++) {
+    const a = (k / Math.max(8, d)) * Math.PI * 2, px = x + Math.cos(a) * d, pz = z + Math.sin(a) * d;
+    if (ok(px, pz)) return { x: px, z: pz };
+  }
+  return null;
+}
+let picking = false;
+function setupModes() {
+  walker = new Walker(scene, camera, controls, (x, z) => heightAt(x, z), toast);
+  (window as any).__world.walker = walker;
+  const grp = document.querySelector('.top-btns')!;
+  const mk = (id: string, label: string, title: string) => { const b = document.createElement('button'); b.id = id; b.className = 'btn'; b.textContent = label; b.title = title; grp.insertBefore(b, $('btn-ports')); return b; };
+  const bEng = mk('btn-engine', '⚙ Silnik', 'Silnik / żagle (M)');
+  const bWalk = mk('btn-walk', '🚶 Spacer', 'Zejdź postacią na ląd');
+  const bMove = mk('btn-move', '📍 Przenieś', 'Kliknij na mapie: przenieś jacht (woda) albo postać (ląd)');
+  const bSail = $('btn-sail');
+  const refresh = () => {
+    const s = !!sail?.active, w = !!walker?.active;
+    bSail.textContent = s ? 'Wyjdź' : w ? '⛵ Na jacht' : '⛵ Płyń';
+    bEng.hidden = !s;
+    bWalk.textContent = w ? 'Wyjdź' : s ? '🚶 Na ląd' : '🚶 Spacer';
+    bMove.classList.toggle('on', picking);
+  };
+  const boardBoat = () => {
+    if (!sail) return;
+    walker?.exit();
+    if (sail.parked) sail.enter({ x: sail.pos.x, z: sail.pos.z });
+    else {
+      // brak zaparkowanego jachtu: najbliższa woda przy postaci albo start przy Centrum
+      const p = walker ? nearest(walker.x, walker.z, (x, z) => heightAt(x, z) < -0.8, 400) : null;
+      sail.enter(p ?? undefined);
+    }
+    refresh();
+  };
+  bSail.onclick = () => { flight = null; if (sail?.active) sail.exit(); else boardBoat(); refresh(); };
+  sail!.onEnterKey = () => bSail.click();
+  bEng.onclick = () => { sail?.setEngine(!sail.engine); };
+  bWalk.onclick = () => {
+    flight = null;
+    if (walker!.active) { walker!.exit(); refresh(); return; }
+    let from = { x: controls.target.x, z: controls.target.z };
+    if (sail?.active) { from = sail.pos; }
+    const p = nearest(from.x, from.z, (x, z) => walker!.canStand(x, z), sail?.active ? 60 : 400);
+    if (!p) { toast('Brak lądu w pobliżu — podpłyń bliżej brzegu albo pomostu'); return; }
+    if (sail?.active) sail.exit(true);
+    walker!.enter(p.x, p.z);
+    refresh();
+  };
+  bMove.onclick = () => { picking = !picking; renderer.domElement.style.cursor = picking ? 'crosshair' : ''; if (picking) toast('Kliknij miejsce na mapie: woda — jacht, ląd — postać'); refresh(); };
+  // klik (bez przeciągania) w trybie przenoszenia
+  let down: { x: number; y: number } | null = null;
+  renderer.domElement.addEventListener('pointerdown', (e) => { down = { x: e.clientX, y: e.clientY }; });
+  renderer.domElement.addEventListener('pointerup', (e) => {
+    if (!picking || !down || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 6) return;
+    const hit = pickPoint(e.clientX, e.clientY);
+    picking = false; renderer.domElement.style.cursor = '';
+    if (!hit) { toast('Nie trafiono w mapę'); refresh(); return; }
+    const water = heightAt(hit.x, hit.z) < -0.6 && !walker!.canStand(hit.x, hit.z);
+    if (water) {
+      walker!.exit();
+      if (!sail!.placeAt(hit.x, hit.z)) toast('Tu jest za płytko');
+    } else {
+      if (sail?.active) sail.exit(true);
+      if (!walker!.active) { if (!walker!.enter(hit.x, hit.z)) toast('Tu nie da się stanąć'); }
+      else { walker!.exit(); walker!.enter(hit.x, hit.z); }
+    }
+    refresh();
+  });
+  addEventListener('keydown', (e) => { if ((e.key === 'p' || e.key === 'P') && !(e.target instanceof HTMLInputElement)) bMove.click(); });
+  setInterval(refresh, 500);
+  refresh();
+}
+/** Punkt na mapie pod kursorem: teren 3D (raycast) albo powierzchnia wody. */
+function pickPoint(cx: number, cy: number) {
+  const rc = new THREE.Raycaster();
+  rc.setFromCamera(new THREE.Vector2((cx / innerWidth) * 2 - 1, -(cy / innerHeight) * 2 + 1), camera);
+  const meshes: THREE.Object3D[] = [];
+  t3d?.group.children.forEach((m) => { if (m.visible) meshes.push(m); });
+  const hits = rc.intersectObjects(meshes, false);
+  const wp = new THREE.Vector3(); const onWater = rc.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), wp);
+  let best: THREE.Vector3 | null = hits.length ? hits[0].point.clone() : null;
+  if (onWater && (!best || onWater.distanceTo(camera.position) < best.distanceTo(camera.position))) best = onWater;
+  if (!best && onWater) best = onWater;
+  return best;
+}
+
 // ---------- pętla ----------
 let last = performance.now();
 const tmp = new THREE.Vector3();
@@ -277,6 +397,7 @@ function frame() {
     if (k >= 1) flight = null;
   }
   sail?.update(dt, uTime.value);
+  walker?.update(dt);
   controls.update();
   // kamera nie wchodzi pod wodę/teren
   const g = Math.max(0, heightAt(camera.position.x, camera.position.z));
@@ -297,6 +418,7 @@ function frame() {
   centrum?.update(uTime.value);
   pins?.update(camera);
   areas?.update(controls.target, camera.position.y);
+  t3d?.update(camera);
   city?.update(controls.target, camera.position.y);
   reeds?.update(controls.target, camera.position.y);
   renderer.render(scene, camera);

@@ -9,7 +9,7 @@ import { buildBuilding, facadeTexture, roofTexture, type Facade } from '../objec
 
 export interface OsmPier { pts: [number, number][]; floating: boolean; width?: number; name?: string; spacing?: number }
 export interface OsmBuilding { outer: [number, number][]; levels?: number; height?: number; type: string; roof?: string; colour?: string; roofColour?: string }
-export interface PortCtx { uTime: { value: number }; aniso: number; rng: () => number; heightAt: (x: number, z: number) => number; motorShare?: number }
+export interface PortCtx { uTime: { value: number }; aniso: number; rng: () => number; heightAt: (x: number, z: number) => number; motorShare?: number; noBuildingsAt?: (x: number, z: number) => boolean }
 
 const WALL: Record<string, string> = { residential: '#e8e1d2', apartments: '#e6ddcc', house: '#ece4d4', detached: '#ece4d4', service: '#cfcac0', retail: '#dcd6cc',
   industrial: '#b9bcbd', manufacture: '#b5b8b9', warehouse: '#babdbe', garage: '#c9c4ba', garages: '#c9c4ba', boathouse: '#b49a7a', yes: '#d8d2c6' };
@@ -134,6 +134,7 @@ export function buildOsmPort(data: { piers: OsmPier[]; buildings: OsmBuilding[];
     const ov = overrides.find((o) => pointInPoly(o.at[0], o.at[1], raw.outer));
     const bd: OsmBuilding = ov ? { ...raw, colour: ov.wall ?? raw.colour, roofColour: ov.roofColour ?? raw.roofColour, height: ov.height ?? raw.height, roof: ov.roof ?? raw.roof } : raw;
     if (skip && skip(bd.outer[0][0], bd.outer[0][1])) continue;
+    if (ctx.noBuildingsAt?.(bd.outer[0][0], bd.outer[0][1])) continue;
     const area = polyArea(bd.outer); if (area < 8) continue;
     const levels = Math.max(1, Math.round(bd.levels || (['service', 'garage', 'garages', 'shed', 'boathouse'].includes(bd.type) ? 1 : 2)));
     const H = bd.height ?? Math.max(2.6, levels * 3 + 0.3);

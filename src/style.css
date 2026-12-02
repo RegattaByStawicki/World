@@ -80,3 +80,6 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--deep);
   .wind-rose { width: 64px; height: 64px; } .inst-grid b { font-size: 18px; } }
 @media (max-height: 500px) { .sail-inst { top: max(78px, calc(env(safe-area-inset-top) + 70px)); flex-direction: row; width: auto; align-items: center; }
   .wind-rose { width: 58px; height: 58px; } .inst-grid { grid-template-columns: repeat(4, auto); } .trim { width: 110px; } }
+
+#btn-move.on { background: rgba(242,179,61,.6); }
+#walk-ui { position: absolute; inset: 0; pointer-events: none; }
