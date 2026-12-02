@@ -51,6 +51,10 @@ Zasady jakości:
 | `src/world/city.ts` | wszystkie budynki OSM w kafelkach 1 km (`public/data/city/`, generuje `scripts/prep_city.py`) |
 | `src/world/terrain.ts`, `water.ts`, `trees.ts`, `bridges.ts`, `structures.ts`, `pins.ts` | teren, woda (shader), drzewa, mosty, dźwigi/zbiorniki/silosy/kominy z OSM, znaczniki portów |
 | `src/objects/yacht.ts`, `fleet.ts`, `pier.ts`, `building.ts`, `life.ts`, `ships.ts` | jachty i motorówki, rozstawianie łodzi, pomosty z desek, budynki, ludzie/flagi, statki |
+| `src/world/reeds.ts` + `scripts/prep_reeds.py` (+ `fetch_reeds_ortho.sh`) | trzciny: kępy z ortofoto 2 m/px + OSM, kafelki 1 km w `public/data/reeds/` |
+| `src/objects/cranes.ts` | dźwigi portalowe, żurawie stoczniowe, suwnice bramowe (napis), STS, koparki — lista `HARBOR_CRANES`/`GANTRIES` wg ortofoto; model używany też dla dźwigów z OSM |
+| `src/scenes/waly.ts` | Wały Chrobrego (tarasy, fontanna, pawilony), dachy mansardowe gmachów (`WALY_OVERRIDES`), napis AKADEMIA MORSKA, Most Długi, mosty kolejowe |
+| `src/sail/sailing.ts`, `src/sail/colliders.ts` | sterowanie jachtem (⛵ Płyń / Enter): fizyka, HUD, kamera; rejestr przeszkód (pomosty, jachty, statki) z tagami obszarów |
 | `src/data/ships.json` | statki: `a` = rufa, `b` = dziób (metry lokalne). Czyta też `scripts/prep_area.py` (wycina wodę pod kadłubem) |
 | `scripts/prep_showcase.py` | ortofoto + heightmapa wizytówki i okolicy |
 | `scripts/prep_osm.py` | całe jezioro z OSM (brzeg, wyspy, pokrycie terenu), mariny, mosty |
@@ -60,6 +64,7 @@ Zasady jakości:
 
 Obszary w `scripts/areas.json` (nie mogą na siebie nachodzić): dabie, goclaw, stolczyn, lubczyna, northeast, regalica,
 srodmiescie (Wały Chrobrego/Łasztownia: x -5300…-4000, z -4400…-3100), port (x -4000…-2700, z -4600…-3300),
+podzamcze (Most Długi: x -5650…-4950, z -3100…-2150),
 stocznia (x -4300…-2900, z -6300…-4900; zawiera Przystań Ludową). Obszar „west” (LOK/AZS/YKP/Pogoń) i wizytówka „cz” są zawsze wczytane.
 
 ## 5. Dane
@@ -70,10 +75,9 @@ stocznia (x -4300…-2900, z -6300…-4900; zawiera Przystań Ludową). Obszar �
 - **OSM**: Overpass NIE działa z sandboxa. Workflow „Dane OSM -> gałąź osm-data” (`gh workflow run osm-data.yml`) zapisuje `osm.json.gz` na gałęzi `osm-data`.
   Pobranie: `git fetch --depth 1 origin osm-data:refs/remotes/origin/osm-data && git show origin/osm-data:osm.json.gz > .cache/osm.json.gz`
   Overpass wieczorami bywa przeciążony — workflow potrafi trwać 1–2 h albo się wysypać; wtedy uruchom ponownie.
-- **Stan na 1.12.2026 23:50**: trwa pobieranie rozszerzonego obszaru OSM (bbox 53.37–53.51 N, **14.50**–14.80 E — dochodzi śródmieście
-  na zachód od Wałów, stocznie, dźwigi/silosy/zbiorniki). Sprawdź `gh run list -R RegattaByStawicki/World -w osm-data.yml --limit 2`.
-  Gdy jest nowe `osm.json.gz` (bbox z 14.50): uruchom `python3 scripts/prep_osm.py && python3 scripts/prep_city.py && python3 scripts/prep_area.py`,
-  sprawdź grę (dźwigi z `structures.json`, budynki śródmieścia), commit. Jeśli pobranie znów padło — uruchom workflow ponownie i rób zadania niezależne od OSM.
+- **Stan na 2.12.2026**: dane OSM z rozszerzonym bbox (53.37–53.51 N, 14.50–14.80 E) są w `osm-data` i przetworzone
+  (`prep_osm.py`, `prep_city.py`, `prep_area.py srodmiescie podzamcze`). Pozostałe obszary nie wymagały przeliczenia
+  (ich zasięg był już w starym bbox). Przy kolejnym odświeżeniu OSM można uruchomić `prep_area.py` dla wszystkich.
 - Python: `pip install --break-system-packages numpy scipy pillow pyproj`.
 
 ## 6. Testy wizualne (headless Chrome)
@@ -97,7 +101,7 @@ Konsola: log „obszar <nazwa>: …” znaczy, że obszar się wczytał.
 - `URLSearchParams('port').get('port')` zwraca pusty string → nie używaj id `port`.
 - Nachodzące obszary psują `heightAt` → nie dodawaj obszarów nakładających się na istniejące.
 
-## 8. ZADANIA DO WYKONANIA (po kolei, każde osobno wdrożone)
+## 8. ZADANIA (wszystkie 5 wykonane i wdrożone 2.12.2026 — opisy zostają jako specyfikacja)
 
 ### Zadanie 1 — trzciny i szuwary przy brzegach
 - Pas 5–25 m wzdłuż linii brzegu: część na płytkiej wodzie, część na lądzie. Kępy, nie równy „płot”; przerwy przy pomostach, slipach, plażach i nabrzeżach betonowych.
