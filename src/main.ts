@@ -24,6 +24,7 @@ import { Sailing } from './sail/sailing';
 import { Walker } from './sail/walker';
 import { Terrain3D, punchCovered } from './world/terrain3d';
 import { buildBridges3D } from './world/bridges3d';
+import { Pipeline } from './render/pipeline';
 import { SUPPRESS } from './objects/building';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -68,14 +69,21 @@ scene.add(sky);
 const hemi = new THREE.HemisphereLight(0xcfe3f2, 0x6b6450, 0.55); scene.add(hemi);
 const sun = new THREE.DirectionalLight(0xfff0dc, 2.4);
 sun.castShadow = true;
-sun.shadow.mapSize.set(QUALITY.shadowSize, QUALITY.shadowSize);
+sun.shadow.mapSize.set(QUALITY.mobile ? 1024 : 4096, QUALITY.mobile ? 1024 : 4096);
 const S = 170; Object.assign(sun.shadow.camera, { left: -S, right: S, top: S, bottom: -S, near: 10, far: 1400 });
-sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.6;
+sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.6; sun.shadow.radius = 2.5;
 scene.add(sun, sun.target);
 
 const water = buildWater(sunDir, fog);
 scene.add(water.mesh);
 const uTime = water.uniforms.uTime;
+// potok renderowania: GTAO, woda z odbiciami, bloom, gradacja, SMAA (G — przełącz, ?lite — wyłączony)
+const pipeline = new Pipeline(renderer, scene, camera, water);
+pipeline.setSize(innerWidth, innerHeight);
+pipeline.enabled = !QUALITY.mobile && !/[?&]lite/.test(location.search);
+if (!pipeline.enabled) water.uniforms.uSSR.value = 0;
+addEventListener('keydown', (e) => { if ((e.key === 'g' || e.key === 'G') && !(e.target instanceof HTMLInputElement)) { pipeline.enabled = !pipeline.enabled; water.uniforms.uSSR.value = pipeline.enabled ? 1 : 0; } });
+(window as any).__pipeline = pipeline;
 
 function envFromSky() {
   const pm = new THREE.PMREMGenerator(renderer);
@@ -421,14 +429,14 @@ function frame() {
   t3d?.update(camera);
   city?.update(controls.target, camera.position.y);
   reeds?.update(controls.target, camera.position.y);
-  renderer.render(scene, camera);
+  pipeline.render();
   requestAnimationFrame(frame);
 }
 
 function fit() {
   camera.aspect = innerWidth / innerHeight;
   camera.fov = camera.aspect < 0.8 ? 68 : 52;   // pion na telefonie — szerszy kadr
-  camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight);
+  camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); pipeline.setSize(innerWidth, innerHeight);
 }
 addEventListener('resize', fit); fit();
 
