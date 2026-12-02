@@ -98,10 +98,71 @@ def fetch_orto(b):
     return 'BŁĄD ' + err
 
 
+# ---- strefa szczegółów (NMPT 0.5 m, ortofoto 0.125 m): Wały, Urząd Wojewódzki, Politechnika Morska, Trasa Zamkowa, North East Marina
+DETAIL_L0 = [(i, j) for i in range(-20, -16) for j in range(-16, -11)]
+
+
+def dsm05_blocks():
+    need = set()
+    for i, j in DETAIL_L0:
+        for x in (i * TILE - 4, (i + 1) * TILE + 4):
+            for z in (j * TILE - 4, (j + 1) * TILE + 4):
+                E, N = to92.transform(*toLL(x, z))
+                need.add((int(E // 500), int(N // 500)))
+    return sorted(need)
+
+
+def fetch_dsm05(b):
+    E, N = b; d = os.path.join(ROOT, '.cache', 'dsm05'); out = os.path.join(d, f'{E}_{N}.npy')
+    if os.path.exists(out): return 'jest'
+    tmp = out + '.asc'
+    url = (f'{WCS}?SERVICE=WCS&VERSION=2.0.1&REQUEST=GetCoverage&COVERAGEID=DSM_PL-EVRF2007-NH&FORMAT=image/x-aaigrid'
+           f'&SUBSET=x({E*500},{E*500+500})&SUBSET=y({N*500},{N*500+500})')
+    err = ''
+    for t in range(6):
+        code = curl(url, tmp)
+        try:
+            txt = open(tmp, 'rb').read().decode('latin1')
+            k = txt.index('cellsize'); body = txt[txt.index('\n', k) + 1:]
+            nod = None
+            if body.startswith('NODATA'):
+                nod = float(body.split('\n', 1)[0].split()[1]); body = body.split('\n', 1)[1]
+            end = body.find('--wcs'); body = body[:end] if end >= 0 else body
+            a = np.array(body.split(), dtype=np.float32)
+            if a.size != 1000 * 1000: raise ValueError(f'rozmiar {a.size}')
+            a = a.reshape(1000, 1000)
+            if nod is not None: a[a == nod] = np.nan
+            np.save(out, a); os.remove(tmp); return 'ok'
+        except Exception as e:
+            err = f'{code} {e}'; time.sleep(5 + t * 10)
+    return 'BŁĄD ' + err
+
+
+def fetch_orto_detail(b):
+    i, j = b; d = os.path.join(ROOT, '.cache', 'orto_det'); out = os.path.join(d, f'{i}_{j}.jpg')
+    if os.path.exists(out) and os.path.getsize(out) > 50000: return 'jest'
+    x0, z0 = i * TILE, j * TILE; x1, z1 = x0 + TILE, z0 + TILE
+    lon0, lat1 = toLL(x0, z0); lon1, lat0 = toLL(x1, z1)
+    q = f'SERVICE=WMS&REQUEST=GetMap&VERSION=1.3.0&CRS=EPSG:4326&BBOX={lat0},{lon0},{lat1},{lon1}&LAYERS=Raster&STYLES=&FORMAT=image/jpeg&WIDTH=2048&HEIGHT=2048'
+    err = ''
+    for t in range(6):
+        code = curl(f'{WMS}?{q}', out, 300)
+        try:
+            from PIL import Image
+            a = np.asarray(Image.open(out).convert('RGB'))
+            if (a.min(2) > 250).mean() > 0.5: raise ValueError('biały')
+            return 'ok'
+        except Exception as e:
+            err = f'{code} {e}'; time.sleep(4 + t * 6)
+    return 'BŁĄD ' + err
+
+
 if __name__ == '__main__':
     what = sys.argv[1]; par = int(sys.argv[2]) if len(sys.argv) > 2 else 3
     os.makedirs(DSM_DIR, exist_ok=True); os.makedirs(ORTO_DIR, exist_ok=True)
-    jobs, fn = (dsm_blocks(), fetch_dsm) if what == 'dsm' else (orto_blocks(), fetch_orto)
+    os.makedirs(os.path.join(ROOT, '.cache', 'dsm05'), exist_ok=True); os.makedirs(os.path.join(ROOT, '.cache', 'orto_det'), exist_ok=True)
+    jobs, fn = {'dsm': (dsm_blocks(), fetch_dsm), 'orto': (orto_blocks(), fetch_orto),
+                'dsm05': (dsm05_blocks(), fetch_dsm05), 'ortodet': (DETAIL_L0, fetch_orto_detail)}[what]
     print(what, 'bloków:', len(jobs), flush=True)
     t0 = time.time(); done = 0
     with ThreadPoolExecutor(par) as ex:

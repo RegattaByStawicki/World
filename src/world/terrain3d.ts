@@ -7,7 +7,7 @@ import { deciduous, conifer } from './trees';
 // wokół kamery. Strome ściany (budynki) dostają w shaderze elewację z oknami zamiast rozciągniętego dachu z ortofoto.
 // Dane: scripts/prep3d.py → public/data/t3d/.
 
-interface Index { tile: number; n: number; levels: number; waterLevel: number; tiles: Record<string, [number, number][]>; water: [number, number][]; anchors: any }
+interface Index { tile: number; n: number; levels: number; minLevel?: number; waterLevel: number; tiles: Record<string, [number, number][]>; water: [number, number][]; anchors: any }
 interface Node {
   l: number; i: number; j: number; key: string;
   state: 'idle' | 'loading' | 'ready' | 'failed';
@@ -81,7 +81,8 @@ export class Terrain3D {
   index!: Index;
   readonly group = new THREE.Group();
   private nodes = new Map<string, Node>();
-  private data: Set<string>[] = [];
+  private data = new Map<number, Set<string>>();
+  private minL = 0;
   private water0 = new Set<string>();
   private loads = 0;
   private last = 0;
@@ -92,23 +93,24 @@ export class Terrain3D {
     const r = await fetch(dataUrl('t3d/index.json'));
     if (!r.ok) throw new Error('brak t3d/index.json');
     this.index = await r.json();
-    for (let l = 0; l < this.index.levels; l++) this.data[l] = new Set((this.index.tiles[l] ?? []).map(([i, j]) => `${i}_${j}`));
+    this.minL = this.index.minLevel ?? 0;
+    for (let l = this.minL; l < this.index.levels; l++) this.data.set(l, new Set((this.index.tiles[l] ?? []).map(([i, j]) => `${i}_${j}`)));
     for (const [i, j] of this.index.water) this.water0.add(`${i}_${j}`);
     // najgrubsze poziomy wczytujemy od razu: zawsze jest co narysować i skąd wziąć wysokość
     const pre: Node[] = [];
-    for (const l of [this.index.levels - 1, this.index.levels - 2]) for (const k of this.data[l]) { const [i, j] = k.split('_').map(Number); pre.push(this.node(l, i, j)); }
+    for (const l of [this.index.levels - 1, this.index.levels - 2]) for (const k of this.data.get(l)!) { const [i, j] = k.split('_').map(Number); pre.push(this.node(l, i, j)); }
     let done = 0;
     await Promise.all(pre.map((n) => this.load(n).then(() => onProgress(++done / pre.length))));
     this.ready = true;
   }
 
-  size(l: number) { return this.index.tile * (1 << l); }
+  size(l: number) { return this.index.tile * Math.pow(2, l); }
 
   /** Czy punkt leży w obszarze mapy 3D (kafelek z lądem albo sama woda). */
   covers(x: number, z: number) {
     if (!this.ready) return false;
     const k = `${Math.floor(x / this.index.tile)}_${Math.floor(z / this.index.tile)}`;
-    return this.data[0].has(k) || this.water0.has(k);
+    return this.data.get(0)!.has(k) || this.water0.has(k);
   }
 
   /** Wysokość (m, y gry) z najdokładniejszego wczytanego poziomu; null poza obszarem. */
@@ -116,8 +118,8 @@ export class Terrain3D {
     if (!this.ready) return null;
     const T = this.index.tile;
     const k0 = `${Math.floor(x / T)}_${Math.floor(z / T)}`;
-    if (!this.data[0].has(k0)) return this.water0.has(k0) ? -2.2 : null;
-    for (let l = 0; l < this.index.levels; l++) {
+    if (!this.data.get(0)!.has(k0)) return this.water0.has(k0) ? -2.2 : null;
+    for (let l = this.minL; l < this.index.levels; l++) {
       const s = this.size(l), i = Math.floor(x / s), j = Math.floor(z / s);
       const n = this.nodes.get(`${l}/${i}_${j}`);
       if (n?.state === 'ready' && n.heights) {
@@ -141,10 +143,11 @@ export class Terrain3D {
 
   private children(n: Node) {
     const out: Node[] = [];
-    if (n.l === 0) return out;
+    if (n.l <= this.minL) return out;
+    const d = this.data.get(n.l - 1)!;
     for (const [a, b] of [[0, 0], [1, 0], [0, 1], [1, 1]]) {
       const i = n.i * 2 + a, j = n.j * 2 + b;
-      if (this.data[n.l - 1].has(`${i}_${j}`)) out.push(this.node(n.l - 1, i, j));
+      if (d.has(`${i}_${j}`)) out.push(this.node(n.l - 1, i, j));
     }
     return out;
   }
@@ -167,15 +170,16 @@ export class Terrain3D {
     const prefetch = (n: Node) => {
       n.used = now;
       const d = this.dist(n, p);
-      const leaf = !(n.l > 0 && d < SPLIT * this.size(n.l));
+      const ch = n.l > this.minL && d < SPLIT * this.size(n.l) ? this.children(n) : [];
+      const leaf = !ch.length;
       if (n.state === 'idle') { n.prio = d / 400 - (leaf ? 0 : 0.5); want.push(n); }   // pośrednie poziomy najpierw (są potrzebne do rysowania)
-      if (!leaf) for (const c of this.children(n)) prefetch(c);
+      for (const c of ch) prefetch(c);
     };
     const visit = (n: Node) => {
       n.used = now;
       const d = this.dist(n, p);
-      if (n.l > 0 && d < SPLIT * this.size(n.l)) {
-        const ch = this.children(n);
+      const ch = n.l > this.minL && d < SPLIT * this.size(n.l) ? this.children(n) : [];
+      if (ch.length) {
         if (ch.every((c) => c.state === 'ready' || c.state === 'failed')) { for (const c of ch) visit(c); return; }
         // z wyprzedzeniem: od razu kafelki docelowej szczegółowości (bez czekania na pośrednie poziomy)
         for (const c of ch) prefetch(c);
@@ -184,14 +188,14 @@ export class Terrain3D {
       else if (n.state === 'idle') { n.prio = d / 400; want.push(n); }
     };
     const top = this.index.levels - 1;
-    for (const k of this.data[top]) { const [i, j] = k.split('_').map(Number); visit(this.node(top, i, j)); }
+    for (const k of this.data.get(top)!) { const [i, j] = k.split('_').map(Number); visit(this.node(top, i, j)); }
     for (const n of this.nodes.values()) if (n.mesh) n.mesh.visible = vis.has(n);
     // kolejka: najbliższe najpierw
     want.sort((a, b) => a.prio - b.prio);
     for (const n of want) { if (this.loads >= MAX_LOADS) break; this.load(n); }
     // zwalnianie dawno nieużywanych szczegółowych kafelków
     let ready = 0; for (const n of this.nodes.values()) if (n.state === 'ready') ready++;
-    if (ready > 90) {
+    if (ready > 140) {
       for (const n of this.nodes.values()) {
         if (n.l < this.index.levels - 2 && n.state === 'ready' && now - n.used > 8000) this.unload(n);
       }
@@ -238,7 +242,7 @@ export class Terrain3D {
   /** Drzewa z NMPT (korony): modele liściaste/iglaste, wysokość i szerokość z danych, kolor z ortofoto. */
   private buildTrees(n: Node, H: Float32Array, rec: Uint8Array) {
     const T = TREE_GEO ?? (TREE_GEO = { d: deciduous(), c: conifer() });
-    const N = this.index.n, s = this.size(n.l), step = s / (N - 1), x0 = n.i * s, z0 = n.j * s, unit = (1 << n.l) / 100;
+    const N = this.index.n, s = this.size(n.l), step = s / (N - 1), x0 = n.i * s, z0 = n.j * s, unit = Math.pow(2, n.l) / 100;
     const cnt = Math.floor(rec.length / 10);
     const by: number[][] = [[], []];
     for (let k = 0; k < cnt; k++) by[rec[k * 10 + 6] ? 1 : 0].push(k);
@@ -262,7 +266,7 @@ export class Terrain3D {
         col.setRGB(rec[o + 7] / 255, rec[o + 8] / 255, rec[o + 9] / 255, THREE.SRGBColorSpace).multiplyScalar(1.35);
         crowns.setColorAt(i, col);
       });
-      for (const im of [crowns, trunks]) { im.castShadow = n.l === 0; im.receiveShadow = true; im.computeBoundingSphere(); }
+      for (const im of [crowns, trunks]) { im.castShadow = n.l <= 0; im.receiveShadow = true; im.computeBoundingSphere(); }
       out.push(crowns, trunks);
     });
     return out;
@@ -275,7 +279,7 @@ export class Terrain3D {
     const at = (r: number, c: number) => H[Math.max(0, Math.min(N - 1, r)) * N + Math.max(0, Math.min(N - 1, c))];
     // lokalne minimum (5×5) → podstawa i wysokość „ściany” (do elewacji z oknami)
     const rowMin = new Float32Array(V), locMin = new Float32Array(V);
-    const R = n.l === 0 ? 3 : 1;
+    const R = n.l < 0 ? 5 : n.l === 0 ? 3 : 1;
     for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) { let m = 1e9; for (let k = -R; k <= R; k++) m = Math.min(m, at(r, c + k)); rowMin[r * N + c] = m; }
     for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) { let m = 1e9; for (let k = -R; k <= R; k++) m = Math.min(m, rowMin[Math.max(0, Math.min(N - 1, r + k)) * N + c]); locMin[r * N + c] = m; }
     for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) {
@@ -298,7 +302,7 @@ export class Terrain3D {
     for (let r = N - 1; r > 0; r--) edge.push(r * N);                    // zachód
     edge.forEach((src, e) => {
       const k = V + e;
-      pos[k * 3] = pos[src * 3]; pos[k * 3 + 1] = pos[src * 3 + 1] - 4 * (1 + n.l); pos[k * 3 + 2] = pos[src * 3 + 2];
+      pos[k * 3] = pos[src * 3]; pos[k * 3 + 1] = pos[src * 3 + 1] - 4 * (1 + Math.max(0, n.l)); pos[k * 3 + 2] = pos[src * 3 + 2];
       nor.set(nor.subarray(src * 3, src * 3 + 3), k * 3); uv.set(uv.subarray(src * 2, src * 2 + 2), k * 2); wall.set(wall.subarray(src * 4, src * 4 + 4), k * 4);
     });
     const idx: number[] = [];
