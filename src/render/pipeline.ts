@@ -10,7 +10,7 @@ import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 // → ACES + sRGB → SMAA → ekran. Woda jest renderowana osobno, bo potrzebuje koloru i głębi sceny.
 
 const GRADE = {
-  uniforms: { tDiffuse: { value: null }, uVig: { value: 0.32 }, uSat: { value: 1.12 }, uCon: { value: 0.96 }, uWarm: { value: 0.03 } },
+  uniforms: { tDiffuse: { value: null }, uVig: { value: 0.32 }, uSat: { value: 1.06 }, uCon: { value: 1.04 }, uWarm: { value: 0.03 } },
   vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
   fragmentShader: `
     uniform sampler2D tDiffuse; uniform float uVig; uniform float uSat; uniform float uCon; uniform float uWarm; varying vec2 vUv;
@@ -19,10 +19,7 @@ const GRADE = {
       float l = dot(c.rgb, vec3(0.2126, 0.7152, 0.0722));
       vec3 col = mix(vec3(l), c.rgb, uSat);
       col = (col - 0.18) * uCon + 0.18;                // kontrast wokol szarosci 18%
-      // split toning: cienie w fiolet, swiatla cieple (zlota godzina)
-      float lt = clamp(l * 2.0, 0.0, 1.0);
-      col = mix(col * vec3(0.86, 0.84, 1.12) + vec3(0.012, 0.008, 0.03), col, lt);
-      col += vec3(0.035, 0.015, -0.01) * lt;
+
       col *= vec3(1.0 + uWarm, 1.0, 1.0 - uWarm);      // lekko cieply ton
       vec2 d = vUv - 0.5; float v = 1.0 - uVig * dot(d, d) * 2.2;
       gl_FragColor = vec4(max(col, 0.0) * v, c.a);

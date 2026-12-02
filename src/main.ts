@@ -42,7 +42,7 @@ const renderer = new THREE.WebGLRenderer({ antialias: QUALITY.antialias, powerPr
 renderer.setPixelRatio(QUALITY.pixelRatio);
 renderer.setSize(innerWidth, innerHeight);
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 0.78;
+renderer.toneMappingExposure = 0.62;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;
 $('app').appendChild(renderer.domElement);
@@ -63,15 +63,15 @@ controls.listenToKeyEvents(window);
 controls.keyPanSpeed = 25;
 
 // słońce: późne popołudnie, od zachodu-północnego zachodu
-// złota godzina: słońce nisko na zachodzie-północnym zachodzie, fioletowo-różowe niebo
-const sunDir = new THREE.Vector3(-0.74, 0.17, -0.62).normalize();
+// popołudnie: słońce od zachodu-północnego zachodu, naturalne niebo
+const sunDir = new THREE.Vector3(-0.72, 0.42, -0.55).normalize();
 const sky = makeSky(sunDir);
 scene.add(sky);
 const clouds = makeClouds(sunDir);
 scene.add(clouds);
 
-const hemi = new THREE.HemisphereLight(PALETTE.hemiSky, PALETTE.hemiGround, 0.75); scene.add(hemi);
-const sun = new THREE.DirectionalLight(PALETTE.sunLight, 2.6);
+const hemi = new THREE.HemisphereLight(PALETTE.hemiSky, PALETTE.hemiGround, 0.6); scene.add(hemi);
+const sun = new THREE.DirectionalLight(PALETTE.sunLight, 2.5);
 sun.castShadow = true;
 sun.shadow.mapSize.set(QUALITY.mobile ? 1024 : 4096, QUALITY.mobile ? 1024 : 4096);
 const S = 170; Object.assign(sun.shadow.camera, { left: -S, right: S, top: S, bottom: -S, near: 10, far: 1400 });
@@ -93,7 +93,7 @@ function envFromSky() {
   const pm = new THREE.PMREMGenerator(renderer);
   const s2 = new THREE.Scene(); s2.add(makeSky(sunDir));
   scene.environment = pm.fromScene(s2, 0, 0.1, 9000).texture;
-  scene.environmentIntensity = 0.35;
+  scene.environmentIntensity = 0.12;
   pm.dispose();
 }
 

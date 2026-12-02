@@ -88,8 +88,7 @@ const PHOTO_C = /* glsl */`
     float id = matAt(i);
     vec3 det = matCol(id, p) / max(baseOf(id), vec3(0.01));
     float dl = dot(det, vec3(0.333));
-    vec3 ph = texture2D(tPhoto, (p - uC.xy) / uC.z, 1.2).rgb;
-    { float l = dot(ph, vec3(0.299, 0.587, 0.114)); float g = clamp((ph.g - max(ph.r, ph.b)) * 6.0, 0.0, 1.0); ph = mix(ph, mix(vec3(0.16, 0.26, 0.1), vec3(0.42, 0.55, 0.22), smoothstep(0.05, 0.35, l)), g * 0.6); ph = ph * 0.85 + vec3(0.03, 0.02, 0.05); }
+    vec3 ph = texture2D(tPhoto, (p - uC.xy) / uC.z).rgb;
     // zdjecie 1:1 + drobny detal materialu (z bliska), slabnacy z odlegloscia
     float fade = 1.0 - smoothstep(30.0, 140.0, length(vGW - cameraPosition));
     gPh = ph * mix(1.0, clamp(dl, 0.6, 1.45), 0.55 * fade);
@@ -224,7 +223,38 @@ class WGeo extends Geo {
   buildWall() { const g = this.build(); g.setAttribute('aF', new THREE.Float32BufferAttribute(this.f, 3)); return g; }
 }
 
+// znane budynki (kolory ścian i charakter wg opisu z przelotu i dawnych ręcznych modeli): punkt wewnątrz obrysu
+const KNOWN: { at: [number, number]; wall: string; kind: Bld['kind']; fl?: number; name: string }[] = [
+  { at: [31.8, 37.2], wall: '#d6d1c4', kind: 'ind', fl: 2, name: 'Hala KS TSUNAMI' },
+  { at: [-41, -22], wall: '#ebe6da', kind: 'res', fl: 2, name: 'Centrum Żeglarskie' },
+  { at: [-18, -18], wall: '#ebe6da', kind: 'res', fl: 2, name: 'Centrum Żeglarskie' },
+  { at: [-62, -38], wall: '#e3dccd', kind: 'small', fl: 1, name: 'Centrum — bosmanat' },
+  { at: [74.6, 76.5], wall: '#ecebe6', kind: 'ind', name: 'hala biała' },
+  { at: [79, 128.4], wall: '#ecebe6', kind: 'ind', name: 'hala biała' },
+  { at: [253, 20], wall: '#d9dcd6', kind: 'res', fl: 2, name: 'biuro' },
+  { at: [-132, -81.8], wall: '#efe6d6', kind: 'res', fl: 3, name: 'Nad Wodą' },
+  { at: [-133.6, -26.7], wall: '#f0e7d3', kind: 'res', fl: 3, name: 'apartamenty' },
+  { at: [-188, -56], wall: '#eee5d2', kind: 'res', fl: 3, name: 'apartamenty' },
+  { at: [-245, -65], wall: '#efe7d8', kind: 'res', fl: 3, name: 'apartamenty' },
+  { at: [-158, 53], wall: '#efe7d8', kind: 'res', fl: 3, name: 'apartamenty' },
+  { at: [-178, -106.5], wall: '#d5d6d2', kind: 'res', fl: 1, name: 'pawilon' },
+  { at: [-450, 17], wall: '#a7abae', kind: 'ind', name: 'Hangar Przestrzenna 11' },
+  { at: [-485, 25], wall: '#c9ccce', kind: 'ind', name: 'Hangar (biuro)' },
+  { at: [345, 16], wall: '#c9ced3', kind: 'ind', name: 'niebieska hala' },
+  { at: [373, 16], wall: '#cfd3d6', kind: 'ind', name: 'jasna hala' },
+  { at: [-630, -339], wall: '#eef0f0', kind: 'ind', name: 'Hala YKP' },
+  { at: [54, 37], wall: '#b9b2a6', kind: 'ind', name: 'długi budynek przy TSUNAMI' },
+];
+function applyKnown(list: Bld[]) {
+  for (const k of KNOWN) for (const B of list) {
+    const cs = Math.cos(B.th), sn = Math.sin(B.th), u = (k.at[0] - B.c[0]) * cs + (k.at[1] - B.c[1]) * sn, v = -(k.at[0] - B.c[0]) * sn + (k.at[1] - B.c[1]) * cs;
+    if (!pip(B.ring, u, v)) continue;
+    B.wall = k.wall; B.kind = k.kind; if (k.fl) B.fl = k.fl;
+  }
+}
+
 function buildBuildings(list: Bld[], env: THREE.Texture | null, roofTex: THREE.Texture | null) {
+  applyKnown(list);
   const walls = new WGeo(), roofs = new BGeo(), trim = new Geo(), glass = new Geo(), dark = new Geo();
   const cFrame = col('#f2f2ee'), cTrimDark = col('#5a5f63'), cDoor = col('#3b4146'), cGlassRail = col('#9fb3bd'), cSlab = col('#d9d6cf'), cGutter = col('#8a8f93');
   for (const [bi, B] of list.entries()) {
@@ -286,6 +316,11 @@ function buildBuildings(list: Bld[], env: THREE.Texture | null, roofTex: THREE.T
       }
       // cokół
       trim.box(O, T, Nw, -0.02, L + 0.02, g - 0.5, g + 0.45, 0, 0.05, kind === 1 ? col('#6d7174') : col('#8b8580'));
+      // rura spustowa na początku ściany (narożnik) i co ~14 m na długich ścianach
+      if (!flat || B.kind === 'res') for (let sp = 0.25; sp < L - 0.2; sp += Math.max(14, L / Math.max(1, Math.round(L / 14)))) {
+        trim.box(O, T, Nw, sp - 0.05, sp + 0.05, g, E - 0.1, 0.06, 0.16, cGutter);
+        if (sp > 0.3) break;
+      }
       // ===== okna / bramy =====
       const fl = Math.max(1, B.fl), fh = (E - g) / fl;
       if (B.kind === 'ind') {
