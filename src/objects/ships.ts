@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { addBox } from '../sail/colliders';
 
 // Statki handlowe i pasażerskie (masowiec, tankowiec, barka, statek pasażerski) — ustawione wg ortofoto GUGiK.
 // Jedna geometria na typ (długość wzorcowa, kolory wierzchołków), statki = InstancedMesh skalowany do długości z ships.json.
@@ -269,6 +270,8 @@ export function buildShips(list: ShipSpec[], uTime: { value: number }) {
       q.setFromAxisAngle(up, Math.atan2(-(s.b[0] - s.a[0]), -(s.b[1] - s.a[1])));
       m.compose(V((s.a[0] + s.b[0]) / 2, 0, (s.a[1] + s.b[1]) / 2), q, V(k, ky, k));
       inst.setMatrixAt(i, m);
+      const BEAM: Record<ShipKind, number> = { tanker: 19, cargo: 17, barge: 11, passenger: 9.5 };
+      addBox({ cx: (s.a[0] + s.b[0]) / 2, cz: (s.a[1] + s.b[1]) / 2, fx: (s.b[0] - s.a[0]) / L, fz: (s.b[1] - s.a[1]) / L, hl: L / 2, hw: BEAM[kind] * k / 2 });
     });
     inst.castShadow = inst.receiveShadow = true;
     inst.computeBoundingSphere();

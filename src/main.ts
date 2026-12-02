@@ -20,6 +20,7 @@ import { buildPins } from './world/pins';
 import { Reeds } from './world/reeds';
 import { buildHarborCranes } from './objects/cranes';
 import { buildWaly, replacedByManualBridge } from './scenes/waly';
+import { Sailing } from './sail/sailing';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const fill = $('loader-fill'), pctEl = $('loader-pct'), txt = $('loader-text');
@@ -89,6 +90,7 @@ let pins: ReturnType<typeof buildPins> | null = null;
 let areas: AreaManager | null = null;
 let city: City | null = null;
 let reeds: Reeds | null = null;
+let sail: Sailing | null = null;
 
 async function boot() {
   progress.add('meta', 1, 'Dane świata…');
@@ -222,6 +224,8 @@ async function boot() {
   $('hud').hidden = false;
   setTimeout(() => ($('hint').style.opacity = '0'), 9000);
   setupPorts();
+  sail = new Sailing(scene, camera, controls, (x, z) => heightAt(x, z), (on) => { flight = null; $('ports').hidden = true; void on; });
+  (window as any).__world.sail = sail;
   const hp2 = new URLSearchParams(location.hash.slice(1)).get('port') ?? location.hash.slice(1);
   const start = PORTS.find((p) => p.id === hp2);
   if (start) { flyTo(start); if (flight) flight.dur = 1; }
@@ -253,7 +257,7 @@ function setupPorts() {
     const t = document.createElement('span'); t.textContent = p.name;
     const sm = document.createElement('small'); sm.textContent = p.sub;
     btn.append(t, sm);
-    btn.onclick = () => { panel.hidden = true; flyTo(p); };
+    btn.onclick = () => { panel.hidden = true; sail?.exit(); flyTo(p); };
     panel.appendChild(btn);
   }
   $('btn-ports').onclick = () => (panel.hidden = !panel.hidden);
@@ -272,6 +276,7 @@ function frame() {
     controls.target.lerpVectors(flight.fromT, flight.toT, e);
     if (k >= 1) flight = null;
   }
+  sail?.update(dt, uTime.value);
   controls.update();
   // kamera nie wchodzi pod wodę/teren
   const g = Math.max(0, heightAt(camera.position.x, camera.position.z));

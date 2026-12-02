@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { Batcher } from './batch';
 import { yachtTemplate, motorTemplate, skiffTemplate, addBobbing, type YachtTemplate } from './yacht';
 import type { Berth } from './pier';
+import { addBox } from '../sail/colliders';
 
 // Rozstawianie jachtów na miejscach postojowych: tylko na wodzie, bez kolizji z pomostami i innymi jachtami.
 
@@ -56,6 +57,7 @@ export function placeYachts(berths: Berth[], segs: Seg[], isWater: (x: number, z
     const pts: [number, number][] = [-0.45, -0.22, 0, 0.22, 0.45].map((k) => [cx + fx * t.L * k, cz + fz * t.L * k]);
     if (placed.some((p) => Math.hypot(p.x - cx, p.z - cz) < 16 && p.pts.some(([ax, az]) => pts.some(([bx, bz]) => Math.hypot(ax - bx, az - bz) < (p.beam + t.beam) * 0.5)))) continue;
     placed.push({ x: cx, z: cz, pts, beam: t.beam });
+    addBox({ cx, cz, fx, fz, hl: t.L / 2, hw: t.beam / 2 });
     q.setFromAxisAngle(up, bt.heading + (rng() - 0.5) * 0.06); m.compose(new THREE.Vector3(cx, 0, cz), q, one);
     yb.addMatrix('hull' + ti, m, (t.sail === false ? MOTOR_HULLS : HULLS)[Math.floor(rng() * (t.sail === false ? MOTOR_HULLS : HULLS).length)]);
     yb.addMatrix('det' + ti, m);

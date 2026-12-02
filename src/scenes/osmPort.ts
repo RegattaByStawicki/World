@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { Batcher } from '../objects/batch';
 import { registerPierParts, buildPier, type Berth } from '../objects/pier';
 import { placeYachts, type Seg } from '../objects/fleet';
+import { addSegs } from '../sail/colliders';
 import { buildBuilding, facadeTexture, roofTexture, type Facade } from '../objects/building';
 
 // Porty z danych OSM: pomosty (deski na palach / pływakach), jachty przy pomostach, budynki z prawdziwych obrysów.
@@ -122,6 +123,7 @@ export function buildOsmPort(data: { piers: OsmPier[]; buildings: OsmBuilding[];
   }
   root.add(b.build());
   for (const [x, z, heading] of data.quay ?? []) berths.push({ x, z, heading, maxLen: 11 });
+  addSegs(segs);
   const fleet = placeYachts(berths, segs, isWater, rng, uTime, 0.62, ctx.motorShare ?? 0.15);
   root.add(fleet.group);
 

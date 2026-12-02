@@ -5,6 +5,7 @@ import { buildTerrain, sampleHeight, type HeightField } from './terrain';
 import { buildTrees } from './trees';
 import { buildOsmPort, pointInPoly } from '../scenes/osmPort';
 import { WALY_OVERRIDES, insideWaly } from '../scenes/waly';
+import { withColliderTag, clearColliders } from '../sail/colliders';
 
 // Obszary portów ładowane na żądanie (gdy kamera się zbliża) i zwalniane, gdy są daleko.
 
@@ -80,7 +81,7 @@ export class AreaManager {
       const restore = this.punch(meta.extent);
       const entry: Loaded = { meta, field, group, restore, used: performance.now() };
       this.loaded.set(meta.name, entry);  // od teraz heightAt widzi ten obszar
-      const port = buildOsmPort(data as any, { uTime: this.ctx.uTime, aniso: this.ctx.aniso, rng: this.ctx.rng, heightAt: this.ctx.heightAt, motorShare: meta.motorShare }, undefined, WALY_OVERRIDES);
+      const port = withColliderTag('area:' + meta.name, () => buildOsmPort(data as any, { uTime: this.ctx.uTime, aniso: this.ctx.aniso, rng: this.ctx.rng, heightAt: this.ctx.heightAt, motorShare: meta.motorShare }, undefined, WALY_OVERRIDES));
       group.add(port.group);
       const blds: [number, number][][] = (data as any).buildings.map((b: any) => b.outer);
       const tr = ((data as any).trees as [number, number, number][]).filter(([x, z]) => this.ctx.heightAt(x, z) > 0.3 && !insideWaly(x, z) && !blds.some((pg) => pointInPoly(x, z, pg)))
@@ -104,6 +105,7 @@ export class AreaManager {
         for (const m of [].concat(o.material ?? [])) { (m as any).map?.dispose?.(); (m as any).dispose?.(); }
       });
       old.restore.forEach((f) => f());
+      clearColliders('area:' + old.meta.name);
       this.onZone(old.meta.name, false);
       this.loaded.delete(old.meta.name);
     }

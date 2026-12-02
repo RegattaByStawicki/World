@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { addSegs } from '../sail/colliders';
 import { Batcher } from '../objects/batch';
 import { registerPierParts, buildPier, buildQuay, type Berth, type PierSpec } from '../objects/pier';
 import { yachtTemplate } from '../objects/yacht';
@@ -104,6 +105,7 @@ export function buildCentrum(ctx: SceneCtx) {
 
   // --- jachty ---
   const isWater = (x: number, z: number) => heightAt(x, z) < -0.6;
+  addSegs(PIERS.map((p) => ({ a: p.a, b: p.b, width: p.width })));
   root.add(placeYachts(berths, PIERS.map((p) => ({ a: p.a, b: p.b, width: p.width })), isWater, rng, uTime, 0.66, 0.12).group);
 
   // --- duży drewniany żaglowiec przy główce wschodniej ---
