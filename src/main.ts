@@ -25,6 +25,7 @@ import { Walker } from './sail/walker';
 import { Terrain3D, punchCovered } from './world/terrain3d';
 import { buildBridges3D } from './world/bridges3d';
 import { Pipeline } from './render/pipeline';
+import { Block } from './world/block';
 import { buildHeroes, type Heroes } from './scenes/hero';
 import { buildWalyDetail } from './scenes/walyDetail';
 import { buildNEM } from './scenes/nem';
@@ -109,6 +110,8 @@ let sail: Sailing | null = null;
 let t3d: Terrain3D | null = null;
 let walker: Walker | null = null;
 let heroes: Heroes | null = null;
+const blocks: Block[] = [];
+(window as any).__blocks = blocks;
 
 async function boot() {
   progress.add('meta', 1, 'Dane świata…');
@@ -154,13 +157,23 @@ async function boot() {
   } else progress.set('west', 1);
   // mapa 3D (NMPT 1 m + ortofoto 0.25 m) — jeśli dane są w buildzie
   t3d = new Terrain3D(scene, renderer.capabilities.getMaxAnisotropy());
+  // „kwadraty” przebudowane od zera (block.ts): ich obszar jest wycięty z terenu NMPT
+  try {
+    const bi: { name: string; bounds: [number, number, number, number] }[] = await fetch(dataUrl('blocks/index.json')).then((r) => (r.ok ? r.json() : []));
+    for (const b of bi) { blocks.push(new Block(dataUrl('blocks/' + b.name))); t3d.holes.push(b.bounds); }
+  } catch (e) { console.warn('kwadraty:', e); }
   try { await t3d.init((f) => progress.set('t3d', f)); } catch (e) { console.warn('mapa 3D niedostępna:', e); t3d = null; progress.set('t3d', 1); }
   const in3d = (x: number, z: number) => !!t3d && t3d.covers(x, z);
   SUPPRESS.at = in3d;
   const outer = meta.lake ?? meta.region;
   const oldHeight = (x: number, z: number) => sampleHeight(czF, x, z) ?? (westF ? sampleHeight(westF, x, z) : null) ?? areas?.heightAt(x, z) ?? sampleHeight(rgF, x, z) ?? (lakeF ? sampleHeight(lakeF, x, z) : null)
     ?? (z > outer.extent.z1 || x < outer.extent.x0 || x > outer.extent.x1 || z < outer.extent.z0 ? 0.6 : -3);
-  heightAt = (x, z) => (in3d(x, z) ? t3d!.heightAt(x, z) : null) ?? oldHeight(x, z);
+  const blockH = (x: number, z: number) => { for (const b of blocks) { if (!b.meta) continue; const h = b.heightAt(x, z); if (h != null) return h; } return null; };
+  for (const b of blocks) {
+    try { await b.load(scene.environment, renderer.capabilities.getMaxAnisotropy()); scene.add(b.group); console.info('kwadrat', b.meta.name, b.meta.buildings.length, 'budynków'); }
+    catch (e) { console.warn('kwadrat:', e); }
+  }
+  heightAt = (x, z) => blockH(x, z) ?? (in3d(x, z) ? t3d!.heightAt(x, z) : null) ?? oldHeight(x, z);
 
   const tex = (img: ImageBitmap | HTMLImageElement) => {
     const t = new THREE.Texture(img as any); t.colorSpace = THREE.SRGBColorSpace;
@@ -244,8 +257,15 @@ async function boot() {
     console.info('west:', wp.piers, 'odcinków pomostów,', wp.yachts, 'jachtów,', wp.buildings, 'budynków');
   }
   // obiekty charakterystyczne: hala YKP, zimowisko LOK, niebieska hala, kopuła…
-  scene.add(buildLandmarks(rng, uTime, renderer.capabilities.getMaxAnisotropy(),
-    (x, z) => heightAt(x, z) > 0.5 && !westBuildings.some((pg) => pointInPoly(x, z, pg))));
+  {
+    const lm = buildLandmarks(rng, uTime, renderer.capabilities.getMaxAnisotropy(),
+      (x, z) => heightAt(x, z) > 0.5 && !westBuildings.some((pg) => pointInPoly(x, z, pg)));
+    // napisy na dachach w „kwadratach” robi block.ts (na nowych dachach)
+    const drop: THREE.Object3D[] = [];
+    lm.traverse((o) => { if ((o as THREE.Mesh).geometry?.type === 'PlaneGeometry' && blocks.some((b) => b.meta && b.covers(o.position.x, o.position.z))) drop.push(o); });
+    for (const o of drop) o.parent?.remove(o);
+    scene.add(lm);
+  }
   progress.set('build', 0.7); await nextFrame();
 
   const fps = [...footprints(), ...LANDMARK_RECTS];
@@ -442,6 +462,7 @@ function frame() {
   pins?.update(camera);
   areas?.update(controls.target, camera.position.y);
   t3d?.update(camera);
+  for (const b of blocks) if (b.meta) b.update(camera.position);
   city?.update(controls.target, camera.position.y);
   reeds?.update(controls.target, camera.position.y);
   pipeline.render();

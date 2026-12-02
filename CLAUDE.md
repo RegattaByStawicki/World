@@ -101,6 +101,17 @@ stocznia (x -4300…-2900, z -6300…-4900; zawiera Przystań Ludową). Obszar �
 5. Repo: ~280 MB danych t3d — wysyłaj partiami (`git push` po ≤ 70 MB), zmiany w danych rób rzadko (historia rośnie).
 6. Testy w headless Chrome są wolne (1–3 kl./s): kafelki L0 doczytują się ~1–2 min; czekaj 90–150 s przed zrzutem.
 
+## 5b. „Kwadraty” — przebudowa od zera (od 2.12.2026)
+
+Mapa podzielona na kwadraty 1×1 km (kolumny A–L, wiersze 1–14; plansza: 102 kwadraty z lądem). Robione blokami:
+`scripts/blocks.json` (nazwa, kwadraty, kafelki L0). Dane: `python3 scripts/fetch3d.py bloknmt|blokdsm|blokorto 4`
+(NMT 1 m = grunt bez budynków/drzew, NMPT 0,5 m, ortofoto 0,125 m), potem `python3 scripts/prep_block.py <nazwa>`
+→ `public/data/blocks/<nazwa>/` (ground.bin, mat.png, tint.jpg, meta.json) i `blocks/index.json`.
+W grze `src/world/block.ts`: obszar bloku jest wycięty z terenu NMPT (`Terrain3D.holes`), a w nim: grunt z NMT
+z materiałami proceduralnymi (trawa, łąka, asfalt, kostka, piasek, beton…) zabarwionymi ortofoto, budynki-modele
+(dachy płaskie/dwuspadowe/czterospadowe/łukowe/wielospadowe z NMPT), drzewa z kart z liśćmi, kępki trawy przy kamerze,
+drogi z oznakowaniem i latarniami, nabrzeża, napisy na dachach (`SIGNS`). Pierwszy blok: F13+G13+F14+G14 („dabie-centrum”).
+
 ## 6. Testy wizualne (headless Chrome)
 
 ```bash

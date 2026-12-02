@@ -51,8 +51,10 @@ def fetch_dsm(b):
                 nod = float(body.split('\n', 1)[0].split()[1]); body = body.split('\n', 1)[1]
             end = body.find('--wcs'); body = body[:end] if end >= 0 else body
             a = np.array(body.split(), dtype=np.float32)
-            if a.size != 1000 * 1000: raise ValueError(f'rozmiar {a.size}')
-            a = a.reshape(1000, 1000)     # wiersz 0 = północ
+            n = int(round(a.size ** 0.5))
+            if n * n != a.size or n not in (500, 1000): raise ValueError(f'rozmiar {a.size}')
+            a = a.reshape(n, n)
+            if n == 500: a = np.repeat(np.repeat(a, 2, 0), 2, 1)     # NMT 1 m → siatka 0.5 m (jak NMPT)     # wiersz 0 = północ
             if nod is not None: a[a == nod] = np.nan
             np.save(out, a.astype(np.float16) if False else a)
             os.remove(tmp); return 'ok'
@@ -102,9 +104,19 @@ def fetch_orto(b):
 DETAIL_L0 = [(i, j) for i in range(-20, -16) for j in range(-16, -11)]
 
 
-def dsm05_blocks():
+# blok „kwadratów” (scripts/blocks.json): kafelki L0 z marginesem jednego kafelka
+def block_l0():
+    import json as _j
+    out = set()
+    for b in _j.load(open(os.path.join(ROOT, 'scripts', 'blocks.json'))):
+        i0, j0, i1, j1 = b['tiles']
+        out |= {(i, j) for i in range(i0 - 1, i1 + 2) for j in range(j0 - 1, j1 + 2)}
+    return sorted(out)
+
+
+def dsm05_blocks(tiles=None):
     need = set()
-    for i, j in DETAIL_L0:
+    for i, j in (tiles or DETAIL_L0):
         for x in (i * TILE - 4, (i + 1) * TILE + 4):
             for z in (j * TILE - 4, (j + 1) * TILE + 4):
                 E, N = to92.transform(*toLL(x, z))
@@ -112,11 +124,19 @@ def dsm05_blocks():
     return sorted(need)
 
 
-def fetch_dsm05(b):
-    E, N = b; d = os.path.join(ROOT, '.cache', 'dsm05'); out = os.path.join(d, f'{E}_{N}.npy')
+NMT_WCS = 'https://mapy.geoportal.gov.pl/wss/service/PZGIK/NMT/GRID1/WCS/DigitalTerrainModel'
+
+
+def fetch_nmt(b):
+    return fetch_dsm05(b, 'nmt05', NMT_WCS, 'DTM_PL-EVRF2007-NH')
+
+
+def fetch_dsm05(b, sub='dsm05', wcs=None, cov='DSM_PL-EVRF2007-NH'):
+    E, N = b; d = os.path.join(ROOT, '.cache', sub); out = os.path.join(d, f'{E}_{N}.npy')
+    os.makedirs(d, exist_ok=True)
     if os.path.exists(out): return 'jest'
     tmp = out + '.asc'
-    url = (f'{WCS}?SERVICE=WCS&VERSION=2.0.1&REQUEST=GetCoverage&COVERAGEID=DSM_PL-EVRF2007-NH&FORMAT=image/x-aaigrid'
+    url = (f'{wcs or WCS}?SERVICE=WCS&VERSION=2.0.1&REQUEST=GetCoverage&COVERAGEID={cov}&FORMAT=image/x-aaigrid'
            f'&SUBSET=x({E*500},{E*500+500})&SUBSET=y({N*500},{N*500+500})')
     err = ''
     for t in range(6):
@@ -129,8 +149,10 @@ def fetch_dsm05(b):
                 nod = float(body.split('\n', 1)[0].split()[1]); body = body.split('\n', 1)[1]
             end = body.find('--wcs'); body = body[:end] if end >= 0 else body
             a = np.array(body.split(), dtype=np.float32)
-            if a.size != 1000 * 1000: raise ValueError(f'rozmiar {a.size}')
-            a = a.reshape(1000, 1000)
+            n = int(round(a.size ** 0.5))
+            if n * n != a.size or n not in (500, 1000): raise ValueError(f'rozmiar {a.size}')
+            a = a.reshape(n, n)
+            if n == 500: a = np.repeat(np.repeat(a, 2, 0), 2, 1)     # NMT 1 m → siatka 0.5 m (jak NMPT)
             if nod is not None: a[a == nod] = np.nan
             np.save(out, a); os.remove(tmp); return 'ok'
         except Exception as e:
@@ -162,7 +184,9 @@ if __name__ == '__main__':
     os.makedirs(DSM_DIR, exist_ok=True); os.makedirs(ORTO_DIR, exist_ok=True)
     os.makedirs(os.path.join(ROOT, '.cache', 'dsm05'), exist_ok=True); os.makedirs(os.path.join(ROOT, '.cache', 'orto_det'), exist_ok=True)
     jobs, fn = {'dsm': (dsm_blocks(), fetch_dsm), 'orto': (orto_blocks(), fetch_orto),
-                'dsm05': (dsm05_blocks(), fetch_dsm05), 'ortodet': (DETAIL_L0, fetch_orto_detail)}[what]
+                'dsm05': (dsm05_blocks(), fetch_dsm05), 'ortodet': (DETAIL_L0, fetch_orto_detail),
+                'blokdsm': (dsm05_blocks(block_l0()), fetch_dsm05), 'bloknmt': (dsm05_blocks(block_l0()), fetch_nmt),
+                'blokorto': (block_l0(), fetch_orto_detail)}[what]
     print(what, 'bloków:', len(jobs), flush=True)
     t0 = time.time(); done = 0
     with ThreadPoolExecutor(par) as ex:

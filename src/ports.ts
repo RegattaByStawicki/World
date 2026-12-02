@@ -7,6 +7,8 @@ export interface Port { id: string; name: string; sub: string; group: string; ta
 export const FIXED: Port[] = [
   { id: 'cz', group: 'Wizytówka', name: 'Centrum Żeglarskie', sub: 'ul. Przestrzenna 19/21 · Dąbie', target: [22, -58], view: [78, 28, -147] },
   { id: 'cz-plac', group: 'Wizytówka', name: 'Centrum Żeglarskie — plac i slip', sub: 'z poziomu nabrzeża', target: [30, -22], view: [-22, 6, -30] },
+  { id: 'f13', group: 'Kwadraty (nowa grafika)', name: 'F13 — Dąbska Struga, YKP, mariny', sub: 'kwadrat zrobiony od zera', target: [-560, -260], view: [150, 60, 170] },
+  { id: 'f13-wyspa', group: 'Kwadraty (nowa grafika)', name: 'F13 — wyspa i szuwary z lotu ptaka', sub: 'ujście Dąbskiej Strugi', target: [-400, -400], view: [250, 160, 350] },
   { id: 'ykp-hala', group: 'Przestrzenna', name: 'YKP — hala z napisem', sub: 'Dąbska Struga', target: [-630, -339], view: [40, 45, 70] },
   { id: 'lok-zimowisko', group: 'Przestrzenna', name: 'Zimowisko LOK i hangar Przestrzenna 11', sub: 'plac z łodziami na kozłach', target: [-425, -20], view: [60, 55, -120] },
   { id: 'tsunami', group: 'Przestrzenna', name: 'Hala klubu TSUNAMI', sub: 'turkusowy dach, obok Centrum', target: [35, 30], view: [-60, 40, -70] },

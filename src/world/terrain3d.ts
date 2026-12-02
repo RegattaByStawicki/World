@@ -98,6 +98,9 @@ export class Terrain3D {
   private nodes = new Map<string, Node>();
   private data = new Map<number, Set<string>>();
   private minL = 0;
+  /** Prostokąty [x0, z0, x1, z1] zastąpione „kwadratami” (block.ts): teren i drzewa NMPT tam nie są rysowane. */
+  holes: [number, number, number, number][] = [];
+  private inHole(x: number, z: number) { for (const h of this.holes) if (x > h[0] && x < h[2] && z > h[1] && z < h[3]) return true; return false; }
   private water0 = new Set<string>();
   private loads = 0;
   private last = 0;
@@ -271,7 +274,7 @@ export class Terrain3D {
     for (const list of by) for (let i = list.length - 1; i >= 0; i--) {
       const o = list[i] * 10, r = rec[o + 7], g = rec[o + 8], b = rec[o + 9];
       const lum = 0.3 * r + 0.59 * g + 0.11 * b, exg = 2 * g - r - b;
-      if (lum > 150 || (lum > 105 && exg < 14)) list.splice(i, 1);
+      if (lum > 150 || (lum > 105 && exg < 14) || (this.holes.length && this.inHole(x0 + dv.getUint16(o, true) * unit, z0 + dv.getUint16(o + 2, true) * unit))) list.splice(i, 1);
     }
     by.forEach((list, t) => {
       if (!list.length) return;
@@ -334,6 +337,7 @@ export class Terrain3D {
     for (let r = 0; r < N - 1; r++) for (let c = 0; c < N - 1; c++) {
       const a = r * N + c, b = a + 1, d = a + N, e = d + 1;
       if ((low(a) && low(b) && low(d) && low(e)) || out(a) || out(b) || out(d) || out(e)) continue;
+      if (this.holes.length && this.inHole(x0 + (c + 0.5) * step, z0 + (r + 0.5) * step)) continue;
       // przekątna wzdłuż mniejszej różnicy wysokości (ostrzejsze krawędzie dachów)
       if (Math.abs(H[a] - H[e]) < Math.abs(H[b] - H[d])) idx.push(a, d, e, a, e, b); else idx.push(a, d, b, b, d, e);
     }
@@ -341,6 +345,7 @@ export class Terrain3D {
     for (let e = 0; e < E; e++) {
       const s0 = edge[e], s1 = edge[(e + 1) % E], k0 = V + e, k1 = V + (e + 1) % E;
       if (out(s0) || out(s1) || (low(s0) && low(s1))) continue;
+      if (this.holes.length && this.inHole((pos[s0 * 3] + pos[s1 * 3]) / 2, (pos[s0 * 3 + 2] + pos[s1 * 3 + 2]) / 2)) continue;
       idx.push(s0, k0, s1, s1, k0, k1);
     }
     const g = new THREE.BufferGeometry();
