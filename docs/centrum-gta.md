@@ -9,6 +9,11 @@ Od Nad Wodą (≈ −160, −80) do TSUNAMI (≈ 30, 40), od wody do ul. Przestr
 Wyciąć: zdjęcie gruntu bloku, budynki bloku, stare nakładki (scena `cz`, „szklany duch” przy hali łukowej, budynki city/landmarks w obszarze).
 Zostają: pomosty, jachty, woda.
 
+## Stan
+- Krok 1 (3.12.2026): zrobione — `scripts/prep_gta.py` (tekstury `public/data/tex/gta_*.jpg`, mapa strefy `gta.png`, brzeg i krawężniki `gta.json`),
+  `GTA_F/GTA_C` w block.ts (tablica tekstur, wygaszanie zdjęcia na granicy strefy 10 m), nabrzeże betonowe przy utwardzonym, krawężniki.
+  Do poprawy: asfalt nadal ciemny; jasne prostokąty na wodzie przy nabrzeżu (stare obiekty sceny `cz`? — sprawdzić w kroku 2); kształty plam nawierzchni z klasyfikacji ortofoto.
+
 ## Kroki
 1. **Podłoże i nabrzeże** — bez zdjęcia: tekstury kafelkowe (asfalt z łatami/pęknięciami i pasami parkingowymi, kostka, krawężniki,
    trawa z wydeptanymi ścieżkami, piasek przy slipie), betonowe nabrzeże z odbojnicami i polerami. Układ wg ortofoto/OSM.
