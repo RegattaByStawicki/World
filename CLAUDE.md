@@ -92,6 +92,7 @@ przed zrzutem `__pipeline.enabled = true`. Kafelki/zdjęcia doczytują się 60�
 
 ## 10. Dokumenty na żądanie
 - `docs/mapa3d-nmpt.md` — przebudowa mapy 3D z NMPT. `docs/zadania-wykonane.md` — specyfikacja zadań 1–5 (trzciny, dźwigi, Wały, statki, żeglowanie).
+- `docs/centrum-gta.md` — **aktualny plan**: Centrum Żeglarskie od nowa w stylu GTA IV (kroki 1–5).
 - `docs/wyglad-z-filmu.md` — opis wyglądu miejsc z filmu użytkownika (Centrum, Struga, port, Wały, stocznia, Małe Dąbie, Lubczyna).
 
 ## 11. Commity
