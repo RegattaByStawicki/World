@@ -21,5 +21,11 @@ Zostają: pomosty, jachty, woda.
    różne ubrania. Źródło modeli: wolne licencje (CC0/MIT z GitHub, np. modele z przykładów three.js / Quaternius / MakeHuman) —
    sprawdź licencję przed dodaniem do repo; Mixamo wymaga konta Adobe (pobiera użytkownik).
 
+## Budynki z gotowych „szkieletów” (pomysł użytkownika, przyjęty)
+Zamiast modelować każdy budynek od zera: wziąć gotowe modele/zestawy modułowe na wolnej licencji (CC0/MIT; np. moduły ścian,
+okien, drzwi, dachów, hal stalowych) + realistyczne tekstury PBR CC0 (blacha trapezowa, tynk, cegła, beton, asfalt — ambientCG / Poly Haven)
+i dopasować orientacyjnie do obrysów i wysokości z danych (skala, obrót, kolor wg `KNOWN`). Unikać stylu kreskówkowego (np. Kenney)
+— cel to realizm GTA IV. Jeśli serwer z modelami/teksturami jest zablokowany z sandboxa: szukać kopii na GitHub/npm albo poprosić użytkownika o plik.
+
 ## Uwaga
 Poza wycinkiem zostaje grunt ze zdjęcia — na granicy widać różnicę (ewentualnie później kolejne obszary w tym stylu).
