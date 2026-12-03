@@ -69,7 +69,10 @@ Mapa: kwadraty 1×1 km, kolumny A–L, wiersze 1–14 (102 z lądem). Blok 1 = F
 - `meta.json`: budynki (obrys, typ dachu, `atl` w atlasie), drogi, nabrzeża, drzewa, `boats`, `cars` (wykryte z ortofoto).
 - Poprawki ręczne konkretnych budynków: `KNOWN` w `block.ts` (kolor ścian, typ dachu, `roofC` wyłącza zdjęcie dachu).
 - Tekstury z danych ładuj z `flipY = false` (obrazy mają północ u góry) — inaczej zdjęcie gruntu jest odbite N–S.
-- Kierunek od użytkownika: realizm gruntu i budynków (nie stylizacja). Elewacje wg zrzutów Street View od użytkownika.
+- **CEL (użytkownik 3.12.2026): realistycznie ma wyglądać tylko to, co widać Z WODY — pas ok. 300 m od brzegu.**
+  Kamera testowa: z wody, ~2–4 m nad lustrem. Priorytet: linia brzegowa, nabrzeża, pomosty, trzciny, łodzie, elewacje od strony wody,
+  sylwetki budynków i drzew. Dachy i wszystko dalej niż ~300 m od brzegu: wystarczy uproszczone (nie trać tam czasu ani tokenów).
+  Elewacje wg zrzutów Street View / z wody od użytkownika.
 
 ## 8. Testy wizualne (headless Chrome)
 ```bash
