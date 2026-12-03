@@ -203,7 +203,9 @@ def main(name):
             if len(cross) > 8 and pitch > 1.5:
                 xx = np.linspace(-1, 1, len(cross)); fit_t = np.polyfit(xx, cross, 2); res_par = np.std(np.polyval(fit_t, xx) - cross)
                 lin = np.abs(xx); fit_g = np.polyfit(lin, cross, 1); res_g = np.std(np.polyval(fit_g, lin) - cross)
-                arch = res_par < 0.6 * res_g and (U1 - U0) * (V1 - V0) > 250
+                arch = res_par < 0.45 * res_g and (U1 - U0) * (V1 - V0) > 250
+            # drzewa nad dachem zawyżają kalenicę — ograniczenie spadku do rozsądnego
+            pitch = min(pitch, 0.6 * min(U1 - U0, V1 - V0), 9.0 if pa > 120 else 3.2)
             if rect > 0.86:
                 roof = {'type': 'arch' if arch else ('hip' if hip else 'gable'), 'ridge': 'u' if ridge_u else 'v', 'h': round(pitch, 2)}
             else:
@@ -244,6 +246,51 @@ def main(name):
         if hh < 3.8 and l_ > 72: continue          # niskie i jasne = trzcina/łąka, nie krzew
         trees.append([round(x, 2), round(z, 2), round(hh, 2), round(r, 2), int(l_ < 52 and hh > 9), int(c[0]), int(c[1]), int(c[2])])
     print('drzew', len(trees), flush=True)
+
+    # --- auta i łodzie na lądzie (bryły z NMPT, kolor z ortofoto) ---
+    nogo = water | nd.binary_dilation(bmask, iterations=3) | (nd.uniform_filter(green.astype(np.float32), 3) > 0.3)
+    whiteh = (lum > 165) & (sat < 40)
+    if os.environ.get('DBG'):
+        r0, c0_ = int((60 - z0) / S), int((0 - x0) / S)
+        np.savez('/tmp/dbg.npz', chm=chm[r0:r0+140, c0_:c0_+140], rgb=rgb[r0:r0+140, c0_:c0_+140], nogo=nogo[r0:r0+140, c0_:c0_+140])
+        sys.exit(0)
+    cars, boats = [], []
+    def blobs(mask, amin, amax):
+        lab, nl = nd.label(mask)
+        for sl, li in zip(nd.find_objects(lab), range(1, nl + 1)):
+            m = lab[sl] == li
+            a_ = m.sum() * S * S
+            if a_ < amin or a_ > amax: continue
+            ys, xs = np.nonzero(m)
+            pts = np.c_[xs, ys].astype(np.float32) * S
+            c0 = pts.mean(0); cov = np.cov((pts - c0).T) if len(pts) > 2 else np.eye(2)
+            ev, evec = np.linalg.eigh(cov); d = evec[:, 1]
+            t = (pts - c0) @ d; w_ = (pts - c0) @ evec[:, 0]
+            L = float(np.ptp(t)) + S; W = float(np.ptp(w_)) + S
+            x = x0 + sl[1].start * S + c0[0]; z = z0 + sl[0].start * S + c0[1]
+            if not (BX0 <= x < BX1 and BZ0 <= z < BZ1): continue
+            yield sl, m, float(x), float(z), math.atan2(d[1], d[0]), L, W
+    # NMPT nie zawiera aut ani łodzi na placach (inny termin nalotu) → tylko ortofoto
+    loc = nd.median_filter(lum, 15)
+    bm = nd.binary_opening(whiteh & (lum > loc + 25) & ~nogo, iterations=1)
+    for sl, m, x, z, ang, L, W in blobs(bm, 3, 70):
+        if L / W < 1.5 or W < 1.2 or W > 5: continue
+        cc = np.median(rgb[sl][m], 0)
+        if 5.4 < L <= 16:
+            boats.append([round(x, 2), round(z, 2), round(ang, 3), round(L, 2), round(W, 2), round(min(3.5, 0.9 + 0.28 * L), 2), int(cc[0]), int(cc[1]), int(cc[2])])
+        elif 3.6 <= L <= 5.4 and W <= 2.4:
+            cars.append([round(x, 2), round(z, 2), round(ang, 3), round(L, 2), int(cc[0]), int(cc[1]), int(cc[2])])
+    bluem = nd.binary_opening((rgb[..., 2].astype(np.int16) - rgb[..., 0] > 40) & (rgb[..., 2] > 110) & ~nogo, iterations=1)
+    for sl, m, x, z, ang, L, W in blobs(bluem, 4, 70):
+        if 4 <= L <= 16 and 1.5 <= W <= 5 and L / W > 1.4:
+            boats.append([round(x, 2), round(z, 2), round(ang, 3), round(L, 2), round(W, 2), round(min(3.5, 0.9 + 0.28 * L), 2), 40, 90, 200])
+    # kolorowe auta (czerwone, żółte, zielone…) na utwardzonym
+    colm = nd.binary_opening((sat > 55) & (lum > 60) & ~nogo & ~(rgb[..., 2].astype(np.int16) - rgb[..., 0] > 40), iterations=1)
+    for sl, m, x, z, ang, L, W in blobs(colm, 3, 12):
+        if 3.4 <= L <= 5.6 and 1.3 <= W <= 2.5:
+            cc = np.median(rgb[sl][m], 0)
+            cars.append([round(x, 2), round(z, 2), round(ang, 3), round(L, 2), int(cc[0]), int(cc[1]), int(cc[2])])
+    print('auta', len(cars), 'łodzie na lądzie', len(boats), flush=True)
 
     # --- mapa materiałów (0.5 m) ---
     mat = np.full((n, n), MAT['meadow'], np.uint8)
@@ -316,7 +363,7 @@ def main(name):
     tint = rgb[int(M / S):int(M / S) + int((BX1 - BX0) / S):2, int(M / S):int(M / S) + int((BX1 - BX0) / S):2]
     Image.fromarray(np.clip(nd.gaussian_filter(tint, (1.2, 1.2, 0)), 0, 255).astype(np.uint8)).save(os.path.join(out, 'tint.jpg'), quality=85)
     meta = {'name': name, 'squares': blk['squares'], 'bounds': [BX0, BZ0, BX1, BZ1], 'groundStep': 1.0, 'gn': int(sub.shape[0]),
-            'matStep': S, 'buildings': buildings, 'roads': roads, 'quays': quays,
+            'matStep': S, 'buildings': buildings, 'roads': roads, 'quays': quays, 'cars': cars, 'boats': boats,
             'trees': base64.b64encode(zlib.compress(np.array(trees, np.float32).tobytes(), 9)).decode(), 'ntrees': len(trees),
             'attribution': 'NMT, NMPT, ortofoto: GUGiK; obrysy, drogi: © OpenStreetMap contributors'}
     json.dump(meta, open(os.path.join(out, 'meta.json'), 'w'), separators=(',', ':'), ensure_ascii=False)

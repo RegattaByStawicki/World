@@ -10,6 +10,7 @@ export interface BlockMeta {
   name: string; squares: string[]; bounds: [number, number, number, number]; groundStep: number; gn: number; matStep: number;
   buildings: Bld[]; roads: { k: string; w: number; n: string; lanes: number; pts: [number, number][] }[];
   quays: [number, number, number][][]; trees: string; ntrees: number; photo?: { chunk: number; n: number };
+  cars?: number[][]; boats?: number[][];
 }
 interface Bld {
   c: [number, number]; th: number; ring: [number, number][]; g: number; eave: number;
@@ -154,7 +155,7 @@ const BROOF_C = /* glsl */`
     vec3 n = normalize(vRN); float sl = sqrt(max(0.0, 1.0 - n.y * n.y));
     vec3 c = diffuseColor.rgb;
     float photo = step(0.0, vRuv.x);
-    if (photo > 0.5) c = texture2D(tRoof, vRuv).rgb * 1.12;
+    if (photo > 0.5) c = texture2D(tRoof, vRuv).rgb;
     if (vRk < 0.5) {          // dachowka / blachodachowka
       vec2 d = normalize(n.xz + vec2(1e-4));
       float row = vRW.y / (0.33 * max(sl, 0.2)), col = dot(vRW.xz, vec2(-d.y, d.x)) / 0.3 + mod(floor(row), 2.0) * 0.5;
@@ -224,8 +225,9 @@ class WGeo extends Geo {
 }
 
 // znane budynki (kolory ścian i charakter wg opisu z przelotu i dawnych ręcznych modeli): punkt wewnątrz obrysu
-const KNOWN: { at: [number, number]; wall: string; kind: Bld['kind']; fl?: number; name: string }[] = [
-  { at: [31.8, 37.2], wall: '#d6d1c4', kind: 'ind', fl: 2, name: 'Hala KS TSUNAMI' },
+const KNOWN: { at: [number, number]; wall: string; kind: Bld['kind']; fl?: number; name: string; roof?: Bld['roof']; roofC?: string }[] = [
+  { at: [31.8, 37.2], wall: '#e4dfc8', kind: 'ind', fl: 2, name: 'Hala KS TSUNAMI', roof: { type: 'gable', ridge: 'v', h: 4.2 }, roofC: '#5aa39a' },
+  { at: [53.35, 40.75], wall: '#3c5ea6', kind: 'ind', name: 'zielona hala łukowa (niebieskie szczyty)', roofC: '#6b6d43' },
   { at: [-41, -22], wall: '#ebe6da', kind: 'res', fl: 2, name: 'Centrum Żeglarskie' },
   { at: [-18, -18], wall: '#ebe6da', kind: 'res', fl: 2, name: 'Centrum Żeglarskie' },
   { at: [-62, -38], wall: '#e3dccd', kind: 'small', fl: 1, name: 'Centrum — bosmanat' },
@@ -249,7 +251,7 @@ function applyKnown(list: Bld[]) {
   for (const k of KNOWN) for (const B of list) {
     const cs = Math.cos(B.th), sn = Math.sin(B.th), u = (k.at[0] - B.c[0]) * cs + (k.at[1] - B.c[1]) * sn, v = -(k.at[0] - B.c[0]) * sn + (k.at[1] - B.c[1]) * cs;
     if (!pip(B.ring, u, v)) continue;
-    B.wall = k.wall; B.kind = k.kind; if (k.fl) B.fl = k.fl;
+    B.wall = k.wall; B.kind = k.kind; if (k.fl) B.fl = k.fl; if (k.roof) B.roof = k.roof; if (k.roofC) { B.roofC = k.roofC; delete (B as { atl?: unknown }).atl; }
   }
 }
 
@@ -481,7 +483,7 @@ function buildBuildings(list: Bld[], env: THREE.Texture | null, roofTex: THREE.T
   M.wall.customProgramCacheKey = () => 'blok-sciana';
   M.roof.onBeforeCompile = (sh) => {
     sh.uniforms.tRoof = { value: roofTex };
-    sh.vertexShader = BROOF_V + sh.vertexShader.replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\n vRk = aRk; vRW = (modelMatrix * vec4(transformed, 1.0)).xyz; vRN = normal;');
+    sh.vertexShader = BROOF_V + sh.vertexShader.replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\n vRk = aRk; vRuv = aRuv; vRW = (modelMatrix * vec4(transformed, 1.0)).xyz; vRN = normal;');
     sh.fragmentShader = BROOF_F + sh.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n' + BROOF_C);
   };
   M.roof.customProgramCacheKey = () => 'blok-dach';
@@ -585,7 +587,7 @@ function buildTreesBlock(data: Float32Array, n: number, heightAt: (x: number, z:
 }
 
 // ===================== drogi, nabrzeża =====================
-function buildRoads(roads: BlockMeta['roads'], heightAt: (x: number, z: number) => number) {
+function buildRoads(roads: BlockMeta['roads'], heightAt: (x: number, z: number) => number, photo = false) {
   const G = new Geo(), Lm = new Geo(), lamps = new Geo(), glow = new Geo();
   const asph = col('#2e3033'), white = col('#e6e6df'), curb = col('#a7a49d'), pole = col('#3d4348');
   const major = new Set(['primary', 'primary_link', 'secondary', 'tertiary', 'trunk', 'residential', 'unclassified']);
@@ -600,8 +602,8 @@ function buildRoads(roads: BlockMeta['roads'], heightAt: (x: number, z: number) 
       for (let k = 0; k < n; k++) {
         const s0 = (L * k) / n, s1 = (L * (k + 1)) / n;
         const p = (s: number, o: number): V3 => { const x = ax + tx * s + nx * o, z = az + tz * s + nz * o; return [x, heightAt(x, z) + 0.05, z]; };
-        G.quad(p(s0, -W / 2), p(s1, -W / 2), p(s1, W / 2), p(s0, W / 2), [0, 1, 0], asph);
-        if (major.has(r.k)) {
+        if (!photo) G.quad(p(s0, -W / 2), p(s1, -W / 2), p(s1, W / 2), p(s0, W / 2), [0, 1, 0], asph);
+        if (major.has(r.k) && !photo) {
           for (const o of [-W / 2 + 0.35, W / 2 - 0.35]) {      // linie krawędziowe
             const a = p(s0, o - 0.06), b = p(s1, o - 0.06), c = p(s1, o + 0.06), d = p(s0, o + 0.06);
             Lm.quad([a[0], a[1] + 0.01, a[2]], [b[0], b[1] + 0.01, b[2]], [c[0], c[1] + 0.01, c[2]], [d[0], d[1] + 0.01, d[2]], [0, 1, 0], white);
@@ -734,6 +736,82 @@ function tuftGeo() {
   return g;
 }
 
+// ===================== łodzie na kozłach, auta =====================
+/** Kadłub jednostkowy: długość 1 (oś x, dziób +x), szerokość 1, wysokość 1 (od stępki do pokładu). */
+function hullGeo() {
+  const sec = (t: number) => { const bow = Math.pow(Math.max(0, (t - 0.55) / 0.45), 1.6); const st = t < 0.06 ? (0.06 - t) * 2 : 0; return Math.max(0.04, 0.5 * (1 - bow) - st); };
+  const pos: number[] = [], idx: number[] = [];
+  const N = 16, R = [[-1, 0.35], [-0.92, 0.75], [-0.55, 1], [0, 1.05], [0.55, 1], [0.92, 0.75], [1, 0.35]];
+  for (let i = 0; i <= N; i++) {
+    const t = i / N, x = t - 0.5, hw = sec(t), keel = 0.35 * (1 - Math.pow(Math.abs(t - 0.45) / 0.55, 2));
+    for (const [a, y] of R) pos.push(x, Math.max(0, y - (y < 0.5 ? 0 : 0) - (1 - y) * 0) * (1 - keel * 0) * 1 - (y < 0.8 ? keel * (0.8 - y) / 0.45 : 0), a * hw);
+  }
+  const C = R.length;
+  for (let i = 0; i < N; i++) for (let k = 0; k < C - 1; k++) { const a = i * C + k, b = a + C; idx.push(a, b, a + 1, a + 1, b, b + 1); }
+  // pokład (wachlarz)
+  const base = pos.length / 3;
+  for (let i = 0; i <= N; i++) { const t = i / N; pos.push(t - 0.5, 1.02, -sec(t) * 0.98, t - 0.5, 1.02, sec(t) * 0.98); }
+  for (let i = 0; i < N; i++) { const a = base + i * 2; idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3); }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals();
+  return g;
+}
+function buildLandStuff(meta: BlockMeta, heightAt: (x: number, z: number) => number) {
+  const g = new THREE.Group(); g.name = 'blok-lodzie-auta';
+  const boats = meta.boats ?? [], cars = meta.cars ?? [];
+  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), cl = new THREE.Color(), v = new THREE.Vector3(), sc = new THREE.Vector3();
+  if (boats.length) {
+    const hull = new THREE.InstancedMesh(hullGeo(), new THREE.MeshStandardMaterial({ roughness: 0.45 }), boats.length);
+    const cab = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0), new THREE.MeshStandardMaterial({ roughness: 0.5 }), boats.length);
+    const stand = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0), new THREE.MeshStandardMaterial({ color: 0x5b6066, roughness: 0.7, metalness: 0.4 }), boats.length * 2);
+    const tarp = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.5, 0.5, 1, 12, 1, false, 0, Math.PI).rotateZ(Math.PI / 2).rotateX(Math.PI / 2).rotateY(Math.PI / 2), new THREE.MeshStandardMaterial({ roughness: 0.8, side: THREE.DoubleSide }), boats.length);
+    let nt = 0, nc = 0;
+    boats.forEach(([x, z, ang, L, W, H, r, gg, b], k) => {
+      const y0 = heightAt(x, z), sh = 0.9, hullH = Math.max(0.9, Math.min(2.4, H - sh));
+      e.set(0, -ang, 0); q.setFromEuler(e);
+      cl.setRGB(r / 255, gg / 255, b / 255, THREE.SRGBColorSpace);
+      const lum = 0.3 * cl.r + 0.59 * cl.g + 0.11 * cl.b, blue = b > r + 25 && b > gg;
+      const white = lum > 0.45;
+      hull.setMatrixAt(k, m4.compose(v.set(x, y0 + sh, z), q, sc.set(L, hullH, W)));
+      hull.setColorAt(k, white || blue ? new THREE.Color(0xf1f2f2) : cl.clone().multiplyScalar(1.3));
+      // podpory: dwie poprzeczne
+      for (const s of [-0.22, 0.22]) {
+        const dx = Math.cos(ang) * s * L, dz = Math.sin(ang) * s * L;
+        stand.setMatrixAt(k * 2 + (s > 0 ? 1 : 0), m4.compose(v.set(x + dx, y0, z + dz), q, sc.set(0.15, sh + 0.1, W * 0.8)));
+      }
+      if (blue) {
+        tarp.setMatrixAt(nt, m4.compose(v.set(x, y0 + sh + hullH, z), q, sc.set(L * 0.9, Math.min(1.6, W * 0.7), W * 0.95)));
+        tarp.setColorAt(nt++, new THREE.Color(0x2f62b8));
+      } else if (L > 6.5) {
+        cab.setMatrixAt(nc, m4.compose(v.set(x - Math.cos(ang) * L * 0.05, y0 + sh + hullH, z - Math.sin(ang) * L * 0.05), q, sc.set(L * 0.35, 0.55, W * 0.6)));
+        cab.setColorAt(nc++, new THREE.Color(0xe6e8e8));
+      }
+    });
+    tarp.count = nt; cab.count = nc;
+    for (const im of [hull, cab, stand, tarp]) { im.castShadow = true; im.receiveShadow = true; im.computeBoundingSphere(); g.add(im); }
+  }
+  if (cars.length) {
+    const body = new THREE.BoxGeometry(1, 0.42, 1).translate(0, 0.45, 0);
+    const top = new THREE.BoxGeometry(0.55, 0.36, 0.9).translate(-0.05, 0.84, 0);
+    const wheels = new THREE.CylinderGeometry(0.33, 0.33, 0.95, 10).rotateX(Math.PI / 2);
+    const merge = (gs: THREE.BufferGeometry[]) => { const out = new THREE.BufferGeometry(); const P: number[] = [], Nn: number[] = []; for (const q_ of gs) { const n = q_.toNonIndexed(); n.computeVertexNormals(); P.push(...(n.getAttribute('position').array as Float32Array)); Nn.push(...(n.getAttribute('normal').array as Float32Array)); } out.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); out.setAttribute('normal', new THREE.Float32BufferAttribute(Nn, 3)); return out; };
+    const bodyIm = new THREE.InstancedMesh(merge([body, top]), new THREE.MeshStandardMaterial({ roughness: 0.3, metalness: 0.5, envMapIntensity: 1 }), cars.length);
+    const wh = new THREE.InstancedMesh(merge([wheels.clone().translate(0.32, 0.33, 0), wheels.clone().translate(-0.32, 0.33, 0)]), new THREE.MeshStandardMaterial({ color: 0x1b1d1f, roughness: 0.8 }), cars.length);
+    const win = new THREE.InstancedMesh(new THREE.BoxGeometry(0.57, 0.28, 0.92).translate(-0.05, 0.85, 0), new THREE.MeshStandardMaterial({ color: 0x1e2a33, roughness: 0.1, metalness: 0.8 }), cars.length);
+    cars.forEach(([x, z, ang, L, r, gg, b], k) => {
+      const y0 = heightAt(x, z);
+      e.set(0, -ang, 0); q.setFromEuler(e);
+      const Lc = Math.min(4.9, Math.max(3.8, L));
+      bodyIm.setMatrixAt(k, m4.compose(v.set(x, y0, z), q, sc.set(Lc, 1.15, 1.8)));
+      wh.setMatrixAt(k, m4.compose(v.set(x, y0, z), q, sc.set(Lc, 1, 1.75)));
+      win.setMatrixAt(k, m4.compose(v.set(x, y0, z), q, sc.set(Lc, 1.15, 1.82)));
+      cl.setRGB(r / 255, gg / 255, b / 255, THREE.SRGBColorSpace).multiplyScalar(1.25);
+      bodyIm.setColorAt(k, cl);
+    });
+    for (const im of [bodyIm, wh, win]) { im.castShadow = true; im.receiveShadow = true; im.computeBoundingSphere(); g.add(im); }
+  }
+  return g;
+}
+
 // ===================== blok =====================
 export class Block {
   group = new THREE.Group();
@@ -767,7 +845,7 @@ export class Block {
     this.gn = this.meta.gn; this.H = new Float32Array(gb.length); for (let i = 0; i < gb.length; i++) this.H[i] = gb[i] / 100;
     const ld = (f: string) => new Promise<THREE.Texture>((res, rej) => new THREE.TextureLoader().load(url(f), res, undefined, rej));
     const [tMat, tTint] = await Promise.all([ld('mat.png'), ld('tint.jpg')]);
-    tMat.magFilter = THREE.NearestFilter; tMat.minFilter = THREE.NearestFilter; tMat.generateMipmaps = false; tMat.colorSpace = THREE.NoColorSpace;
+    tMat.flipY = false; tTint.flipY = false; tMat.needsUpdate = true; tTint.needsUpdate = true; tMat.magFilter = THREE.NearestFilter; tMat.minFilter = THREE.NearestFilter; tMat.generateMipmaps = false; tMat.colorSpace = THREE.NoColorSpace;
     tTint.colorSpace = THREE.SRGBColorSpace; tTint.anisotropy = aniso;
     const [x0, z0, x1] = this.meta.bounds, size = x1 - x0;
     this.mat = new THREE.MeshStandardMaterial({ roughness: 0.95 });
@@ -785,7 +863,7 @@ export class Block {
     if (this.photo) {
       // zdjęcie gruntu: wszystkie fragmenty w niskiej rozdzielczości od razu (0.5 m), wysoka (0.125 m) przy kamerze
       await Promise.all(this.chunks.map(async (ch) => {
-        const t = await ld(`lo/${ch.i}_${ch.j}.jpg`); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = aniso; t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
+        const t = await ld(`lo/${ch.i}_${ch.j}.jpg`); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = aniso; t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; t.flipY = false; t.needsUpdate = true;
         ch.lo = t; ch.tPhoto.value = t;
         const m = new THREE.MeshStandardMaterial({ roughness: 0.95 });
         const uC = { value: new THREE.Vector3(x0 + ch.i * C, z0 + ch.j * C, C) };
@@ -805,8 +883,9 @@ export class Block {
     this.group.add(buildSigns(this.meta.buildings, (x, z) => this.heightAt(x, z) ?? 0));
     const td = new Float32Array(await inflate64(this.meta.trees));
     this.group.add(buildTreesBlock(td, this.meta.ntrees, (x, z) => this.heightAt(x, z) ?? 0));
-    this.group.add(buildRoads(this.meta.roads, (x, z) => this.heightAt(x, z) ?? 0));
+    this.group.add(buildRoads(this.meta.roads, (x, z) => this.heightAt(x, z) ?? 0, this.photo));
     this.group.add(buildQuays(this.meta.quays));
+    this.group.add(buildLandStuff(this.meta, (x, z) => this.heightAt(x, z) ?? 0));
     // piksele map materiałów i koloru (do rozsiewania kępek trawy)
     const px = (img: HTMLImageElement | ImageBitmap) => { const c = document.createElement('canvas'); c.width = img.width; c.height = img.height; const x = c.getContext('2d', { willReadFrequently: true })!; x.drawImage(img, 0, 0); return x.getImageData(0, 0, img.width, img.height).data; };
     const md = px(tMat.image as HTMLImageElement); this.ids = new Uint8Array(md.length / 4); for (let i = 0; i < this.ids.length; i++) this.ids[i] = md[i * 4];
@@ -898,7 +977,7 @@ export class Block {
         const hiNear = d < 170 + cam.y * 0.8;
         if (hiNear && !ch.hi && !ch.hiLoading) {
           ch.hiLoading = true;
-          new THREE.TextureLoader().load(this.url(`hi/${ch.i}_${ch.j}.jpg`), (t) => { t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = this.aniso; ch.hi = t; ch.hiLoading = false; }, undefined, () => { ch.hiLoading = false; });
+          new THREE.TextureLoader().load(this.url(`hi/${ch.i}_${ch.j}.jpg`), (t) => { t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = this.aniso; t.flipY = false; t.needsUpdate = true; ch.hi = t; ch.hiLoading = false; }, undefined, () => { ch.hiLoading = false; });
         }
         if (ch.hi && d > 320 + cam.y) { ch.hi.dispose(); ch.hi = null; }
         ch.tPhoto.value = hiNear && ch.hi ? ch.hi : ch.lo;
