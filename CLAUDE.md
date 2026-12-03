@@ -84,7 +84,11 @@ stocznia (x -4300…-2900, z -6300…-4900; zawiera Przystań Ludową). Obszar �
 - **Stan na 2.12.2026**: dane OSM z rozszerzonym bbox (53.37–53.51 N, 14.50–14.80 E) są w `osm-data` i przetworzone
   (`prep_osm.py`, `prep_city.py`, `prep_area.py srodmiescie podzamcze`). Pozostałe obszary nie wymagały przeliczenia
   (ich zasięg był już w starym bbox). Przy kolejnym odświeżeniu OSM można uruchomić `prep_area.py` dla wszystkich.
-- Python: `pip install --break-system-packages numpy scipy pillow pyproj`.
+- **Modele 3D budynków GUGiK LoD1** (powiat 3262, CityGML; LoD2 dla zachodniopomorskiego nie istnieje): paczkę `lod1_3262_gml.zip`
+  dostarczył użytkownik (serwer GUGiK zablokowany z sandboxa) → rozpakuj `Modele_3D/*.gml` do `.cache/lod1/`, potem `python3 scripts/prep_lod1.py`
+  → `.cache/lod1.json` (obrysy w układzie gry, grunt i wysokość). Źródło: BDOT10k ~2016, wysokości ALS 2012 — starsze niż NMPT.
+  W bloku dabie-centrum potwierdziło obrysy (mediana IoU 0,97, 96 budynków vs 146 naszych; 5 „brakujących” to rozebrane obiekty).
+- Python: `pip install --break-system-packages numpy scipy pillow pyproj shapely`.
 
 ## 5a. Mapa 3D (NMPT) — jak przebudować
 
