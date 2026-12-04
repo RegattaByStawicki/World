@@ -14,6 +14,11 @@ Zostają: pomosty, jachty, woda.
   `GTA_F/GTA_C` w block.ts (tablica tekstur, wygaszanie zdjęcia na granicy strefy 10 m), nabrzeże betonowe przy utwardzonym, krawężniki.
   Do poprawy: asfalt nadal ciemny; jasne prostokąty na wodzie przy nabrzeżu (stare obiekty sceny `cz`? — sprawdzić w kroku 2); kształty plam nawierzchni z klasyfikacji ortofoto.
 
+- Kroki 2–5 (4.12.2026): cały blok w grafice GTA (budynki zostają, dachy bez zdjęcia), drzewa z kart liści, szyby z odbiciem,
+  TSUNAMI (szyldy `WALL_SIGNS`, bramy `KNOWN.gates`), tarasy `TERRACES`, gzymsy/nadproża/wejścia, wyposażenie `addCentrumProps`
+  (latarnie, ławki, kosze, łodzie na kozłach, krzaki), auta w metrach, ludzie: `src/objects/humans.ts` — modele CC0 Quaternius
+  (`public/data/chars`, licencja w `LICENSE-Quaternius-CC0.txt`; animacje Idle/Walk/Run/Wave/Interact), `CROWD_SPOTS`, postać spaceru.
+
 ## Kroki
 1. **Podłoże i nabrzeże** — bez zdjęcia: tekstury kafelkowe (asfalt z łatami/pęknięciami i pasami parkingowymi, kostka, krawężniki,
    trawa z wydeptanymi ścieżkami, piasek przy slipie), betonowe nabrzeże z odbojnicami i polerami. Układ wg ortofoto/OSM.

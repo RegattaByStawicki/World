@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { Geo } from '../scenes/hero';
+import { CROWD_SPOTS } from '../objects/humans';
 
 // „Kwadraty” zrobione od zera w stylu gry (scripts/prep_block.py → public/data/blocks/<nazwa>/):
 // czysty grunt z NMT z materiałami proceduralnymi zabarwionymi ortofoto, budynki jako modele z parametrycznymi
@@ -1026,6 +1027,10 @@ export class Block {
             for (let j = 0; j < 2; j++) G.box(O, T, N, -0.95, 0.95, y + 0.6 + j * 0.16, y + 0.7 + j * 0.16, -0.27, -0.23, cWood, true);
             for (const sx of [-0.75, 0.75]) G.box(O, T, N, sx - 0.03, sx + 0.03, y + 0.45, y + 0.9, -0.29, -0.23, cMetal, true);
             G.box(O, T, N, 1.35, 1.75, y, y + 0.85, -0.2, 0.2, cBin, true);
+            if ((m & 1) === 0) {   // przechodzień przy ławce, patrzy na wodę
+              const px = x + T[0] * -1.6 + N[0] * 0.9, pz = z + T[1] * -1.6 + N[1] * 0.9;
+              CROWD_SPOTS.push({ x: px, y: H(px, pz), z: pz, rot: Math.atan2(N[0], N[1]), kid: false });
+            }
             G.box(O, T, N, 1.32, 1.78, y + 0.85, y + 0.92, -0.23, 0.23, col('#24282b'), true);
           }
         }
@@ -1044,6 +1049,7 @@ export class Block {
       if (r() < 0.15) continue;
       const tarp = r() < 0.3;
       boats.push([x, z, Math.PI / 2 + (r() - 0.5) * 0.06, L, W, 0.9 + 0.28 * L, tarp ? 40 : 235, tarp ? 90 : 236, tarp ? 200 : 236]);
+      if (r() < 0.18) { const px = x + 2.1, pz = z + (r() - 0.5) * 3; CROWD_SPOTS.push({ x: px, y: H(px, pz), z: pz, rot: -Math.PI / 2, kid: false }); }
     }
     const bush: number[] = [];
     for (const b of bl) {

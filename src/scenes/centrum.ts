@@ -6,6 +6,7 @@ import { yachtTemplate } from '../objects/yacht';
 import { placeYachts } from '../objects/fleet';
 import { buildBuilding, type BuildingSpec } from '../objects/building';
 import { registerLife, addPerson, flagpole } from '../objects/life';
+import { Human, loadHumans } from '../objects/humans';
 
 // Wizytówka: Centrum Żeglarskie (ul. Przestrzenna 19/21, Szczecin-Dąbie) — odrysowane ręcznie z ortofotomapy GUGiK.
 // Współrzędne w metrach względem origin świata (x=wschód, z=południe).
@@ -203,9 +204,19 @@ function makeWalkers(rng: () => number) {
     body.castShadow = true; o.add(body, head); group.add(o);
     ppl.push({ obj: o, off: rng() * total, speed: 1.1 + rng() * 0.4, side: rng() < 0.5 ? 1 : -1 });
   }
+  // animowane modele ludzi zamiast kapsuł
+  const humans: Human[] = [];
+  loadHumans(import.meta.env.BASE_URL).then((P) => ppl.forEach((p, i) => {
+    const h = new Human(P[(i * 5 + 1) % P.length], 0.95 + (i % 3) * 0.04);
+    for (const c of [...p.obj.children]) p.obj.remove(c);
+    p.obj.add(h.root); h.play('Walk', 0, p.speed / 1.25); humans.push(h);
+  })).catch(() => {});
+  let lastT = -1;
   return {
     group,
     update(t: number) {
+      const dt = lastT < 0 ? 0 : Math.min(0.1, Math.max(0, t - lastT)); lastT = t;
+      for (const h of humans) h.update(dt);
       for (const p of ppl) {
         // tam i z powrotem
         let d = (p.off + t * p.speed) % (2 * total); const back = d > total; if (back) d = 2 * total - d;
@@ -214,7 +225,7 @@ function makeWalkers(rng: () => number) {
             const k = d / s.len; const x = s.a[0] + (s.b[0] - s.a[0]) * k, z = s.a[1] + (s.b[1] - s.a[1]) * k, y = s.a[2] + (s.b[2] - s.a[2]) * k;
             const dx = (s.b[0] - s.a[0]) * (back ? -1 : 1), dz = (s.b[1] - s.a[1]) * (back ? -1 : 1);
             const nx = -dz / s.len, nz = dx / s.len;
-            p.obj.position.set(x + nx * 0.5 * p.side, y + Math.abs(Math.sin(t * 7 * p.speed)) * 0.04, z + nz * 0.5 * p.side);
+            p.obj.position.set(x + nx * 0.5 * p.side, y + (humans.length ? 0 : Math.abs(Math.sin(t * 7 * p.speed)) * 0.04), z + nz * 0.5 * p.side);
             p.obj.rotation.y = Math.atan2(-dx, -dz) + Math.PI;
             break;
           }

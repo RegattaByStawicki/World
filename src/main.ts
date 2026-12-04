@@ -1,3 +1,5 @@
+import { Crowd } from './objects/humans';
+let crowd: Crowd | null = null;
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { makeSky, makeClouds, PALETTE } from './render/style';
@@ -346,6 +348,7 @@ function nearest(x: number, z: number, ok: (x: number, z: number) => boolean, r 
 }
 let picking = false;
 function setupModes() {
+  crowd = new Crowd(scene, import.meta.env.BASE_URL);
   walker = new Walker(scene, camera, controls, (x, z) => heroes?.inside(x, z) ?? heightAt(x, z), toast);
   (window as any).__world.walker = walker;
   const grp = document.querySelector('.top-btns')!;
@@ -461,6 +464,7 @@ function frame() {
   areas?.update(controls.target, camera.position.y);
   t3d?.update(camera);
   for (const b of blocks) if (b.meta) b.update(camera.position);
+  crowd?.update(dt, camera.position);
   city?.update(controls.target, camera.position.y);
   reeds?.update(controls.target, camera.position.y);
   pipeline.render();

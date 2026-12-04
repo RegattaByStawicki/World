@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { pierDeckAt } from './colliders';
+import { Human, loadHumans } from '../objects/humans';
 
 // Postać na lądzie: chodzenie po mapie 3D (teren, nabrzeża, pomosty), widok zza pleców.
 // WASD / strzałki — ruch względem kamery, Shift — bieg, Spacja — skok, mysz — rozglądanie.
@@ -34,6 +35,7 @@ export class Walker {
   active = false;
   x = 0; z = 0; y = 0; vy = 0; yaw = 0; private phase = 0; private speed = 0;
   private body = person();
+  private human: Human | null = null;
   private keys = new Set<string>();
   private touch = { f: false, b: false, l: false, r: false };
   private lastUser = 0;
@@ -42,6 +44,10 @@ export class Walker {
   constructor(scene: THREE.Scene, private camera: THREE.PerspectiveCamera, private controls: OrbitControls,
     private heightAt: (x: number, z: number) => number, private say: (t: string) => void) {
     this.body.g.visible = false; scene.add(this.body.g);
+    loadHumans(import.meta.env.BASE_URL).then((P) => {
+      this.human = new Human(P[0]); this.human.root.visible = this.active; this.body.g.visible = false;
+      this.human.play('Idle', 0); scene.add(this.human.root);
+    }).catch(() => {});
     addEventListener('keydown', (e) => {
       if (!this.active) return;
       const k = e.key.toLowerCase();
@@ -76,7 +82,7 @@ export class Walker {
     if (!this.canStand(x, z)) return false;
     this.x = x; this.z = z; this.y = this.ground(x, z); this.vy = 0;
     if (yaw !== undefined) this.yaw = yaw;
-    this.active = true; this.body.g.visible = true;
+    this.active = true; this.body.g.visible = !this.human; if (this.human) this.human.root.visible = true;
     const c = this.controls;
     this.saved = { min: c.minDistance, max: c.maxDistance, ztc: c.zoomToCursor, maxPolar: c.maxPolarAngle };
     c.minDistance = 2.5; c.maxDistance = 60; c.zoomToCursor = false; c.maxPolarAngle = Math.PI * 0.62;
@@ -96,7 +102,7 @@ export class Walker {
 
   exit() {
     if (!this.active) return;
-    this.active = false; this.body.g.visible = false; this.keys.clear();
+    this.active = false; this.body.g.visible = false; if (this.human) this.human.root.visible = false; this.keys.clear();
     const c = this.controls;
     if (this.saved) { c.minDistance = this.saved.min; c.maxDistance = this.saved.max; c.zoomToCursor = this.saved.ztc; c.maxPolarAngle = this.saved.maxPolar; }
     c.listenToKeyEvents(window);
@@ -145,6 +151,11 @@ export class Walker {
     // model + animacja kroku
     const B = this.body;
     B.g.position.set(this.x, this.y, this.z); B.g.rotation.y = -this.yaw;
+    if (this.human) {
+      const H = this.human; H.root.position.set(this.x, this.y, this.z); H.root.rotation.y = Math.PI - this.yaw;
+      if (this.speed < 0.25) H.play('Idle'); else if (this.speed < 3.2) H.play('Walk', 0.25, Math.max(0.6, this.speed / 1.5)); else H.play('Run', 0.25, Math.max(0.7, this.speed / 4.5));
+      H.update(dt);
+    }
     this.phase += dt * (2 + this.speed * 2.4);
     const sw = Math.min(1, this.speed / 2) * (run ? 0.9 : 0.55);
     B.legs[0].rotation.x = Math.sin(this.phase) * sw; B.legs[1].rotation.x = -Math.sin(this.phase) * sw;

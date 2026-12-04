@@ -1,3 +1,4 @@
+import { CROWD_SPOTS } from './humans';
 import * as THREE from 'three';
 import { Batcher } from './batch';
 
@@ -26,6 +27,9 @@ const PANTS = [0x2b3a55, 0x3b3b3b, 0x6b6155, 0x1f2a3a, 0xc7b89a];
 const SKIN = [0xf1c9a5, 0xe0ac86, 0xc68b5f, 0xf5d7bd, 0x8d5a3b];
 
 export function addPerson(b: Batcher, x: number, y: number, z: number, rot: number, rng: () => number, opts: { kid?: boolean; vest?: boolean } = {}) {
+  // animowane modele ludzi (humans.ts) zamiast figurek; figurki tylko gdy modele wyłączone
+  CROWD_SPOTS.push({ x, y, z, rot: rot + Math.PI, kid: !!opts.kid });
+  if (CROWD_SPOTS.length) return;
   const s = opts.kid ? 0.68 + rng() * 0.1 : 0.95 + rng() * 0.12;
   const sc = { x: s, y: s, z: s };
   const shirt = opts.vest ? 0xff6a00 : SHIRTS[Math.floor(rng() * SHIRTS.length)];
