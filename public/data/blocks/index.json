@@ -1,1 +1,1 @@
-[{"name":"dabie-centrum","bounds":[-1024,-1024,1024,1024],"squares":["F13","G13","F14","G14"]}]
+[{"name": "b0_m1", "bounds": [-1024, -3072, 1024, -1024], "squares": []}, {"name": "b1_0", "bounds": [1024, -1024, 3072, 1024], "squares": []}, {"name": "b1_m1", "bounds": [1024, -3072, 3072, -1024], "squares": []}, {"name": "bm1_0", "bounds": [-3072, -1024, -1024, 1024], "squares": []}, {"name": "bm1_m1", "bounds": [-3072, -3072, -1024, -1024], "squares": []}, {"name": "dabie-centrum", "bounds": [-1024, -1024, 1024, 1024], "squares": ["F13", "G13", "F14", "G14"]}]
