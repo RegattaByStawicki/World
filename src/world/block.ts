@@ -167,7 +167,8 @@ const BWALL_C = /* glsl */`
       vec2 f = fract(q); float j = 1.0 - smoothstep(0.0, 0.08, min(min(f.x, 1.0 - f.x) * 3.0, min(f.y, 1.0 - f.y)));
       c *= (0.82 + 0.3 * bh(floor(q))) * (1.0 - 0.3 * j);
     }
-    c *= mix(0.78, 1.0, smoothstep(0.0, 0.8, y));      // brud przy ziemi
+    c *= 1.0 - 0.09 * smoothstep(0.5, 0.85, bn(vec2(s * 2.3, y * 0.07)));   // zacieki deszczu
+    c *= mix(0.72, 1.0, smoothstep(0.0, 1.1, y)) * mix(0.96, 1.0, smoothstep(0.0, 0.35, bn(vec2(s * 0.8, 3.0))));   // brud i rozbryzgi przy ziemi
     diffuseColor.rgb = c;
   }
 `;
@@ -503,7 +504,7 @@ function buildBuildings(list: Bld[], env: THREE.Texture | null, roofTex: THREE.T
     wall: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88 }),
     roof: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75, side: THREE.DoubleSide }),
     trim: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7 }),
-    glass: new THREE.MeshStandardMaterial({ color: 0x2a3a46, roughness: 0.05, metalness: 0.8, envMap: env, envMapIntensity: 1.0 }),
+    glass: glassMat(env),
     dark: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, metalness: 0.2 }),
   };
   M.wall.onBeforeCompile = (sh) => {
@@ -525,51 +526,19 @@ function buildBuildings(list: Bld[], env: THREE.Texture | null, roofTex: THREE.T
 
 // ===================== drzewa (karty z liśćmi) =====================
 /** Korona z kilku „kłębów” (zniekształcone ikosfery) + pień; aLeaf = 1 korona, 0 pień. Jednostkowa wysokość 1. */
-function blobTreeGeo(conifer: boolean, seed: number) {
-  const parts: THREE.BufferGeometry[] = [];
-  let s = seed; const r = () => ((s = (s * 16807) % 2147483647) / 2147483647);
-  const trunk = new THREE.CylinderGeometry(0.022, 0.035, conifer ? 0.5 : 0.62, 6).translate(0, conifer ? 0.25 : 0.31, 0);
-  trunk.setAttribute('aLeaf', new THREE.Float32BufferAttribute(new Array(trunk.getAttribute('position').count).fill(0), 1));
-  parts.push(trunk.toNonIndexed());
-  const blob = (cx: number, cy: number, cz: number, rad: number, sy: number) => {
-    const g = new THREE.IcosahedronGeometry(rad, 2);
-    const p = g.getAttribute('position');
-    for (let i = 0; i < p.count; i++) {
-      const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
-      const k = 1 + 0.18 * Math.sin(x * 23 + seed) * Math.sin(y * 19 + z * 17) + 0.1 * Math.sin(z * 41 + x * 13);
-      p.setXYZ(i, cx + x * k, cy + y * k * sy, cz + z * k);
-    }
-    g.computeVertexNormals();
-    g.setAttribute('aLeaf', new THREE.Float32BufferAttribute(new Array(p.count).fill(1), 1));
-    parts.push(g.toNonIndexed());
-  };
-  if (!conifer) {
-    blob(0, 0.68, 0, 0.3, 0.95);
-    for (let i = 0; i < 5; i++) { const a = r() * 6.28, d = 0.12 + r() * 0.12; blob(Math.cos(a) * d, 0.5 + r() * 0.35, Math.sin(a) * d, 0.16 + r() * 0.1, 0.9); }
-  } else {
-    for (let i = 0; i < 5; i++) { const y = 0.3 + i * 0.14, rr = 0.36 * (1 - i / 5.5); blob((r() - 0.5) * 0.03, y, (r() - 0.5) * 0.03, rr, 0.55); }
-  }
-  const g = mergeGeos(parts);
-  // normalne kłębów → odchylone od środka korony (miękkie cieniowanie całej korony)
-  const p = g.getAttribute('position'), n = g.getAttribute('normal'), lf = g.getAttribute('aLeaf');
-  for (let i = 0; i < p.count; i++) if (lf.getX(i) > 0.5) {
-    const dx = p.getX(i), dy = p.getY(i) - 0.62, dz = p.getZ(i), l = Math.hypot(dx, dy, dz) || 1;
-    const nx = n.getX(i) * 0.45 + (dx / l) * 0.55, ny = n.getY(i) * 0.45 + (dy / l) * 0.55, nz = n.getZ(i) * 0.45 + (dz / l) * 0.55, nl = Math.hypot(nx, ny, nz) || 1;
-    n.setXYZ(i, nx / nl, ny / nl, nz / nl);
-  }
-  return g;
-}
 function mergeGeos(list: THREE.BufferGeometry[]) {
   let total = 0; for (const g of list) total += g.getAttribute('position').count;
-  const pos = new Float32Array(total * 3), nor = new Float32Array(total * 3), lf = new Float32Array(total);
+  const pos = new Float32Array(total * 3), nor = new Float32Array(total * 3), lf = new Float32Array(total), uv = new Float32Array(total * 2).fill(0.995);
   let o = 0;
   for (const g of list) {
     const c = g.getAttribute('position').count;
     pos.set(g.getAttribute('position').array as Float32Array, o * 3); nor.set(g.getAttribute('normal').array as Float32Array, o * 3);
-    lf.set(g.getAttribute('aLeaf').array as Float32Array, o); o += c;
+    lf.set(g.getAttribute('aLeaf').array as Float32Array, o);
+    const gu = g.getAttribute('uv'); if (gu && gu.count === c) uv.set(gu.array as Float32Array, o * 2);
+    o += c;
   }
   const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); g.setAttribute('aLeaf', new THREE.BufferAttribute(lf, 1));
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); g.setAttribute('aLeaf', new THREE.BufferAttribute(lf, 1)); g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
   return g;
 }
 
@@ -577,8 +546,85 @@ const TREE_LEAF_F = /* glsl */`
   varying float vLeaf; varying vec3 vTW;
   ${NOISE}
 `;
+/** Tekstura kępy liści (alfa): liście w odcieniach szarości (kolor nadaje instancja); róg (1,1) pełny — dla pnia. */
+let leafTexCache: THREE.Texture | null = null;
+function leafTex() {
+  if (leafTexCache) return leafTexCache;
+  const S = 256, cv = document.createElement('canvas'); cv.width = cv.height = S; const c = cv.getContext('2d')!;
+  let sd = 11; const r = () => ((sd = (sd * 16807) % 2147483647) / 2147483647);
+  c.strokeStyle = 'rgb(90,80,70)'; c.lineWidth = 2;
+  for (let k = 0; k < 5; k++) { c.beginPath(); c.moveTo(S / 2, S * 0.95); c.quadraticCurveTo(S * (0.2 + r() * 0.6), S * 0.5, S * (0.1 + r() * 0.8), S * (0.1 + r() * 0.3)); c.stroke(); }
+  for (let k = 0; k < 260; k++) {
+    const a = r() * 6.283, d = Math.sqrt(r()) * S * 0.42, x = S / 2 + Math.cos(a) * d, y = S * 0.48 + Math.sin(a) * d * 0.95;
+    const v = Math.floor(140 + r() * 115), w = 5 + r() * 7;
+    c.fillStyle = `rgb(${v},${v},${v})`; c.save(); c.translate(x, y); c.rotate(r() * 6.283);
+    c.beginPath(); c.ellipse(0, 0, w, w * 0.45, 0, 0, 6.283); c.fill(); c.restore();
+  }
+  c.fillStyle = '#fff'; c.fillRect(S - 6, 0, 6, 6);
+  const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+  return (leafTexCache = t);
+}
+/** Drzewo z kart liści jak w grach: pień + gałęzie + ~40 kart na bryle korony. Skala: wys. 1, szer. 1. */
+function cardTreeGeo(conifer: boolean, seed: number) {
+  let s = seed; const r = () => ((s = (s * 16807) % 2147483647) / 2147483647);
+  const P: number[] = [], N: number[] = [], U: number[] = [], A: number[] = [];
+  const parts: THREE.BufferGeometry[] = [];
+  const th = conifer ? 0.85 : 0.6;
+  const trunk = new THREE.CylinderGeometry(0.018, 0.034, th, 7).translate(0, th / 2, 0).toNonIndexed();
+  const tu = trunk.getAttribute('position').count;
+  trunk.setAttribute('uv', new THREE.Float32BufferAttribute(new Array(tu * 2).fill(0.995).map((v, i) => (i % 2 ? 0.995 : 0.995)), 2));
+  trunk.setAttribute('aLeaf', new THREE.Float32BufferAttribute(new Array(tu).fill(0), 1));
+  parts.push(trunk);
+  const cy = conifer ? 0.52 : 0.66, ry = conifer ? 0.46 : 0.33, rx = conifer ? 0.3 : 0.45;
+  const n = conifer ? 46 : 42;
+  const up = new THREE.Vector3(), a1 = new THREE.Vector3(), a2 = new THREE.Vector3(), nrm = new THREE.Vector3(), ctr = new THREE.Vector3();
+  for (let k = 0; k < n; k++) {
+    const t = r() * 6.283, u = r() * 2 - 1, rr = 0.55 + 0.45 * Math.cbrt(r());
+    const sq = Math.sqrt(1 - u * u);
+    let wx = Math.cos(t) * sq, wy = u, wz = Math.sin(t) * sq;
+    let px = wx * rx * rr, py = cy + wy * ry * rr, pz = wz * rx * rr;
+    if (conifer) { const f = 1 - (py - (cy - ry)) / (2 * ry); px *= f * 1.3; pz *= f * 1.3; }
+    ctr.set(px, py, pz);
+    nrm.set(wx, wy * 0.7 + 0.25, wz).normalize();
+    // karta zwrócona mniej więcej na zewnątrz, z losowym obrotem
+    a1.set(-wz, 0, wx).normalize(); if (a1.lengthSq() < 0.1) a1.set(1, 0, 0);
+    up.crossVectors(nrm, a1).normalize();
+    const rot = (r() - 0.5) * 1.6, cs = Math.cos(rot), sn = Math.sin(rot);
+    a2.copy(a1).multiplyScalar(cs).addScaledVector(up, sn); up.multiplyScalar(cs).addScaledVector(a1, -sn); a1.copy(a2);
+    const hs = (conifer ? 0.16 : 0.2) * (0.8 + r() * 0.5);
+    const c = [[-1, -1, 0, 0], [1, -1, 1, 0], [1, 1, 1, 1], [-1, -1, 0, 0], [1, 1, 1, 1], [-1, 1, 0, 1]];
+    for (const [i, j, uu, vv] of c) {
+      P.push(px + (a1.x * i + up.x * j) * hs, py + (a1.y * i + up.y * j) * hs, pz + (a1.z * i + up.z * j) * hs);
+      N.push(nrm.x, nrm.y, nrm.z); U.push(uu * 0.97, vv * 0.97); A.push(1);
+    }
+  }
+  const cards = new THREE.BufferGeometry();
+  cards.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); cards.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3));
+  cards.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2)); cards.setAttribute('aLeaf', new THREE.Float32BufferAttribute(A, 1));
+  parts.push(cards);
+  return mergeGeos(parts);
+}
+/** Szyba jak w grze: odbicie nieba zależne od kąta (Fresnel), ciemne wnętrze, losowe firanki/rolety. */
+function glassMat(env: THREE.Texture | null) {
+  const m = new THREE.MeshStandardMaterial({ color: 0x1b252c, roughness: 0.08, metalness: 0.1, envMap: env, envMapIntensity: 0.6 });
+  m.onBeforeCompile = (sh) => {
+    sh.vertexShader = 'varying vec3 vGW2;\n' + sh.vertexShader.replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\n vGW2 = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+    sh.fragmentShader = 'varying vec3 vGW2;\n' + sh.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+      {
+        vec3 V = normalize(cameraPosition - vGW2); vec3 Nn = normalize(vNormal);
+        float fr = pow(1.0 - abs(dot(normalize((viewMatrix * vec4(V, 0.0)).xyz), Nn)), 3.0);
+        vec3 sky = mix(vec3(0.42, 0.55, 0.68), vec3(0.75, 0.82, 0.88), clamp(vGW2.y * 0.05, 0.0, 1.0));
+        vec2 cell = floor(vGW2.xz * 0.8 + vGW2.y * 0.37);
+        float h = fract(sin(dot(cell, vec2(12.9898, 78.233))) * 43758.5453);
+        vec3 inside = h < 0.35 ? vec3(0.32, 0.30, 0.27) : (h < 0.5 ? vec3(0.45, 0.42, 0.36) : vec3(0.04, 0.05, 0.06));
+        totalEmissiveRadiance += mix(inside * 0.35, sky * 0.55, 0.25 + 0.75 * fr);
+      }`);
+  };
+  m.customProgramCacheKey = () => 'blok-szyba';
+  return m;
+}
 function buildTreesBlock(data: Float32Array, n: number, heightAt: (x: number, z: number) => number) {
-  const mat = new THREE.MeshStandardMaterial({ vertexColors: false, roughness: 0.9 });
+  const mat = new THREE.MeshStandardMaterial({ vertexColors: false, roughness: 0.9, map: leafTex(), alphaTest: 0.45, side: THREE.DoubleSide });
   mat.onBeforeCompile = (sh) => {
     sh.vertexShader = 'attribute float aLeaf;\nvarying float vLeaf; varying vec3 vTW;\n' + sh.vertexShader
       .replace('#include <color_vertex>', '#include <color_vertex>\n vLeaf = aLeaf;\n#ifdef USE_INSTANCING_COLOR\n vColor.xyz = mix(vec3(0.36, 0.28, 0.2), instanceColor.rgb, aLeaf);\n#endif')
@@ -587,8 +633,8 @@ function buildTreesBlock(data: Float32Array, n: number, heightAt: (x: number, z:
       .replace('#include <color_fragment>', '#include <color_fragment>\n if (vLeaf > 0.5) { float lv = bn(vTW.xz * 2.7 + vTW.y * 1.9) * 0.6 + bn(vTW.xy * 6.0 + vTW.z * 5.0) * 0.4; diffuseColor.rgb *= 0.62 + 0.62 * lv; }')
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += diffuseColor.rgb * 0.2 * vLeaf;');
   };
-  mat.customProgramCacheKey = () => 'blok-drzewo-klab';
-  const geos = [blobTreeGeo(false, 7), blobTreeGeo(true, 3)];
+  mat.customProgramCacheKey = () => 'blok-drzewo-karty';
+  const geos = [cardTreeGeo(false, 7), cardTreeGeo(true, 3)];
   const lists: number[][] = [[], []];
   for (let i = 0; i < n; i++) lists[data[i * 8 + 4] > 0.5 ? 1 : 0].push(i);
   const g = new THREE.Group(); g.name = 'blok-drzewa';
