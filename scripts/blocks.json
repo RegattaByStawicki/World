@@ -1,17 +1,391 @@
 [
- {
-  "name": "dabie-centrum",
-  "squares": [
-   "F13",
-   "G13",
-   "F14",
-   "G14"
-  ],
-  "tiles": [
-   -4,
-   -4,
-   3,
-   3
-  ]
- }
+{
+"name": "dabie-centrum",
+"squares": [
+"F13",
+"G13",
+"F14",
+"G14"
+],
+"tiles": [
+-4,
+-4,
+3,
+3
+]
+},
+{
+"name": "bm3_m2",
+"squares": [],
+"tiles": [
+-28,
+-20,
+-21,
+-13
+],
+"gta": true
+},
+{
+"name": "bm3_m1",
+"squares": [],
+"tiles": [
+-28,
+-12,
+-21,
+-5
+],
+"gta": true
+},
+{
+"name": "bm2_m4",
+"squares": [],
+"tiles": [
+-20,
+-36,
+-13,
+-29
+],
+"gta": true
+},
+{
+"name": "bm2_m3",
+"squares": [],
+"tiles": [
+-20,
+-28,
+-13,
+-21
+],
+"gta": true
+},
+{
+"name": "bm2_m2",
+"squares": [],
+"tiles": [
+-20,
+-20,
+-13,
+-13
+],
+"gta": true
+},
+{
+"name": "bm2_m1",
+"squares": [],
+"tiles": [
+-20,
+-12,
+-13,
+-5
+],
+"gta": true
+},
+{
+"name": "bm1_m6",
+"squares": [],
+"tiles": [
+-12,
+-52,
+-5,
+-45
+],
+"gta": true
+},
+{
+"name": "bm1_m5",
+"squares": [],
+"tiles": [
+-12,
+-44,
+-5,
+-37
+],
+"gta": true
+},
+{
+"name": "bm1_m4",
+"squares": [],
+"tiles": [
+-12,
+-36,
+-5,
+-29
+],
+"gta": true
+},
+{
+"name": "bm1_m3",
+"squares": [],
+"tiles": [
+-12,
+-28,
+-5,
+-21
+],
+"gta": true
+},
+{
+"name": "bm1_m2",
+"squares": [],
+"tiles": [
+-12,
+-20,
+-5,
+-13
+],
+"gta": true
+},
+{
+"name": "bm1_m1",
+"squares": [],
+"tiles": [
+-12,
+-12,
+-5,
+-5
+],
+"gta": true
+},
+{
+"name": "bm1_0",
+"squares": [],
+"tiles": [
+-12,
+-4,
+-5,
+3
+],
+"gta": true
+},
+{
+"name": "b0_m6",
+"squares": [],
+"tiles": [
+-4,
+-52,
+3,
+-45
+],
+"gta": true
+},
+{
+"name": "b0_m5",
+"squares": [],
+"tiles": [
+-4,
+-44,
+3,
+-37
+],
+"gta": true
+},
+{
+"name": "b0_m4",
+"squares": [],
+"tiles": [
+-4,
+-36,
+3,
+-29
+],
+"gta": true
+},
+{
+"name": "b0_m3",
+"squares": [],
+"tiles": [
+-4,
+-28,
+3,
+-21
+],
+"gta": true
+},
+{
+"name": "b0_m2",
+"squares": [],
+"tiles": [
+-4,
+-20,
+3,
+-13
+],
+"gta": true
+},
+{
+"name": "b0_m1",
+"squares": [],
+"tiles": [
+-4,
+-12,
+3,
+-5
+],
+"gta": true
+},
+{
+"name": "b1_m4",
+"squares": [],
+"tiles": [
+4,
+-36,
+11,
+-29
+],
+"gta": true
+},
+{
+"name": "b1_m2",
+"squares": [],
+"tiles": [
+4,
+-20,
+11,
+-13
+],
+"gta": true
+},
+{
+"name": "b1_m1",
+"squares": [],
+"tiles": [
+4,
+-12,
+11,
+-5
+],
+"gta": true
+},
+{
+"name": "b1_0",
+"squares": [],
+"tiles": [
+4,
+-4,
+11,
+3
+],
+"gta": true
+},
+{
+"name": "b2_m6",
+"squares": [],
+"tiles": [
+12,
+-52,
+19,
+-45
+],
+"gta": true
+},
+{
+"name": "b2_m5",
+"squares": [],
+"tiles": [
+12,
+-44,
+19,
+-37
+],
+"gta": true
+},
+{
+"name": "b2_m4",
+"squares": [],
+"tiles": [
+12,
+-36,
+19,
+-29
+],
+"gta": true
+},
+{
+"name": "b2_m3",
+"squares": [],
+"tiles": [
+12,
+-28,
+19,
+-21
+],
+"gta": true
+},
+{
+"name": "b2_m2",
+"squares": [],
+"tiles": [
+12,
+-20,
+19,
+-13
+],
+"gta": true
+},
+{
+"name": "b2_m1",
+"squares": [],
+"tiles": [
+12,
+-12,
+19,
+-5
+],
+"gta": true
+},
+{
+"name": "b2_0",
+"squares": [],
+"tiles": [
+12,
+-4,
+19,
+3
+],
+"gta": true
+},
+{
+"name": "b3_m6",
+"squares": [],
+"tiles": [
+20,
+-52,
+27,
+-45
+],
+"gta": true
+},
+{
+"name": "b3_m4",
+"squares": [],
+"tiles": [
+20,
+-36,
+27,
+-29
+],
+"gta": true
+},
+{
+"name": "b3_m3",
+"squares": [],
+"tiles": [
+20,
+-28,
+27,
+-21
+],
+"gta": true
+},
+{
+"name": "b3_m2",
+"squares": [],
+"tiles": [
+20,
+-20,
+27,
+-13
+],
+"gta": true
+}
 ]

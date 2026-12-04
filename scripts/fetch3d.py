@@ -109,6 +109,7 @@ def block_l0():
     import json as _j
     out = set()
     for b in _j.load(open(os.path.join(ROOT, 'scripts', 'blocks.json'))):
+        if os.environ.get('BLOCK') and b['name'] != os.environ['BLOCK']: continue
         i0, j0, i1, j1 = b['tiles']
         out |= {(i, j) for i in range(i0 - 1, i1 + 2) for j in range(j0 - 1, j1 + 2)}
     return sorted(out)

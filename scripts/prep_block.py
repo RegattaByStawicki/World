@@ -465,7 +465,7 @@ def photo(name):
             if mask.any() or nodata.any():
                 img = np.where((mask | nodata)[..., None], pullpush(img, mask | nodata), img)
             core = Image.fromarray(img[Mg * 8:(Mg + C) * 8, Mg * 8:(Mg + C) * 8])
-            core.save(os.path.join(out, 'hi', f'{ci}_{cj}.jpg'), quality=80)
+            if not os.environ.get('NOHI'): core.save(os.path.join(out, 'hi', f'{ci}_{cj}.jpg'), quality=80)   # NOHI: bloki w grafice GTA nie potrzebują zdjęcia gruntu
             core.resize((256, 256), Image.LANCZOS).save(os.path.join(out, 'lo', f'{ci}_{cj}.jpg'), quality=82)
         print('rząd', cj, flush=True)
     # dachy: atlas wycinków ortofoto (osiowe prostokąty w świecie), pakowanie półkowe

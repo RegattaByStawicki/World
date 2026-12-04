@@ -228,6 +228,17 @@ export class Terrain3D {
     }
   }
 
+  /** Zmiana wycięć (blok doczytany/ukryty): kafelki nachodzące na prostokąt są przebudowywane. */
+  setHole(r: [number, number, number, number], on: boolean) {
+    const k = this.holes.findIndex((h) => h[0] === r[0] && h[1] === r[1] && h[2] === r[2] && h[3] === r[3]);
+    if (on && k < 0) this.holes.push(r); else if (!on && k >= 0) this.holes.splice(k, 1); else return;
+    for (const n of this.nodes.values()) {
+      if (n.state !== 'ready') continue;
+      const s = this.index.tile * 2 ** n.l, x0 = n.i * s, z0 = n.j * s;
+      if (x0 < r[2] && x0 + s > r[0] && z0 < r[3] && z0 + s > r[1]) this.unload(n);
+    }
+  }
+
   private unload(n: Node) {
     if (n.mesh) {
       this.group.remove(n.mesh); n.mesh.geometry.dispose();

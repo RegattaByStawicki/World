@@ -1,0 +1,107 @@
+name: Bloki GTA (dane GUGiK -> public/data/blocks)
+
+# Buduje bloki 2x2 km w grafice GTA (scripts/blocks.json): pobiera NMT/NMPT/ortofoto z GUGiK,
+# liczy prep_block.py (bez zdjęcia gruntu w wysokiej rozdzielczości) i prep_gta.py, a na końcu
+# commituje wyniki do main i uruchamia deploy. Uruchomienie: gh workflow run blocks.yml -f blocks="b0_m1,b1_m1"
+
+on:
+  workflow_dispatch:
+    inputs:
+      blocks:
+        description: 'Nazwy bloków po przecinku (z scripts/blocks.json)'
+        required: true
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  list:
+    runs-on: ubuntu-latest
+    outputs:
+      names: ${{ steps.m.outputs.names }}
+    steps:
+      - id: m
+        run: echo "names=$(echo '${{ inputs.blocks }}' | python3 -c 'import sys,json;print(json.dumps([s.strip() for s in sys.stdin.read().split(",") if s.strip()]))')" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: list
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      max-parallel: 5
+      matrix:
+        name: ${{ fromJson(needs.list.outputs.names) }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          sparse-checkout: |
+            scripts
+            public/data/t3d/index.json
+            public/data/blocks/index.json
+            public/data/structures.json
+            public/data/hero.json
+          sparse-checkout-cone-mode: false
+      - run: pip install numpy scipy pillow pyproj scikit-image
+      - name: OSM z gałęzi osm-data
+        run: |
+          mkdir -p .cache
+          git fetch --depth 1 origin osm-data:refs/remotes/origin/osm-data
+          git show origin/osm-data:osm.json.gz > .cache/osm.json.gz
+      - name: NMT, NMPT 0,5 m, ortofoto
+        env:
+          BLOCK: ${{ matrix.name }}
+        run: |
+          python3 scripts/fetch3d.py bloknmt 4
+          python3 scripts/fetch3d.py blokdsm 4
+          python3 scripts/fetch3d.py blokorto 4
+      - name: Blok + strefa GTA
+        env:
+          NOHI: '1'
+        run: |
+          python3 scripts/prep_block.py ${{ matrix.name }}
+          python3 scripts/prep_gta.py ${{ matrix.name }}
+          rm -rf public/data/blocks/${{ matrix.name }}/hi
+          du -sh public/data/blocks/${{ matrix.name }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: blok-${{ matrix.name }}
+          path: public/data/blocks/${{ matrix.name }}
+          retention-days: 5
+
+  commit:
+    needs: build
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: blok-*
+          path: /tmp/bloki
+      - name: Kopiuj bloki i przelicz indeks
+        run: |
+          for d in /tmp/bloki/blok-*; do n=${d#/tmp/bloki/blok-}; rm -rf public/data/blocks/$n; cp -r $d public/data/blocks/$n; done
+          python3 - <<'EOF'
+          import json, os, glob
+          idx = []
+          for m in sorted(glob.glob('public/data/blocks/*/meta.json')):
+              j = json.load(open(m))
+              idx.append({'name': j['name'], 'bounds': j['bounds'], 'squares': j.get('squares', [])})
+          json.dump(idx, open('public/data/blocks/index.json', 'w'))
+          print(len(idx), 'bloków w indeksie')
+          EOF
+      - name: Commit i deploy
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add public/data/blocks
+          git commit -m "Bloki GTA: ${{ inputs.blocks }} (dane GUGiK, workflow blocks.yml)" || exit 0
+          for i in 1 2 3; do git pull --rebase -q origin main && git push origin HEAD:main && break; sleep 10; done
+          gh workflow run deploy.yml -R ${{ github.repository }}

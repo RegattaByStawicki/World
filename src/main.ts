@@ -1,5 +1,23 @@
 import { Crowd } from './objects/humans';
 let crowd: Crowd | null = null;
+const blockState = new Map<Block, { bounds: [number, number, number, number]; st: 'idle' | 'start' | 'loading' | 'shown' | 'hidden' | 'failed' }>();
+let lazyT = 0;
+/** Doczytywanie/ukrywanie bloków wg odległości kamery (wycięcie w terenie NMPT tylko dla widocznych). */
+function lazyBlocks() {
+  const now = performance.now(); if (now - lazyT < 800 || !t3d) return; lazyT = now;
+  const p = camera.position;
+  for (const [B, st] of blockState) {
+    const [x0, z0, x1, z1] = st.bounds;
+    const d = Math.hypot(Math.max(x0 - p.x, 0, p.x - x1), Math.max(z0 - p.z, 0, p.z - z1));
+    if (st.st === 'idle' && d < 1600) {
+      st.st = 'loading';
+      B.load(scene.environment, renderer.capabilities.getMaxAnisotropy()).then(() => {
+        scene.add(B.group); st.st = 'shown'; t3d?.setHole(st.bounds, true); console.info('kwadrat', B.meta.name);
+      }).catch((e) => { st.st = 'failed'; console.warn('kwadrat:', e); });
+    } else if (st.st === 'shown' && d > 3200) { B.group.visible = false; st.st = 'hidden'; t3d.setHole(st.bounds, false); }
+    else if (st.st === 'hidden' && d < 1600) { B.group.visible = true; st.st = 'shown'; t3d.setHole(st.bounds, true); }
+  }
+}
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { makeSky, makeClouds, PALETTE } from './render/style';
@@ -160,7 +178,9 @@ async function boot() {
   // „kwadraty” przebudowane od zera (block.ts): ich obszar jest wycięty z terenu NMPT
   try {
     const bi: { name: string; bounds: [number, number, number, number] }[] = await fetch(dataUrl('blocks/index.json')).then((r) => (r.ok ? r.json() : []));
-    for (const b of bi) { blocks.push(new Block(dataUrl('blocks/' + b.name))); t3d.holes.push(b.bounds); }
+    // bloki doczytywane w pobliżu kamery (lazyBlocks); blok startowy (Centrum) od razu
+    for (const b of bi) { const B = new Block(dataUrl('blocks/' + b.name)); blocks.push(B); blockState.set(B, { bounds: b.bounds, st: 'idle' }); }
+    for (const B of blocks) { const st = blockState.get(B)!; if (st.bounds[0] <= 0 && st.bounds[2] >= 0 && st.bounds[1] <= 0 && st.bounds[3] >= 0) { t3d.holes.push(st.bounds); st.st = 'start'; } }
   } catch (e) { console.warn('kwadraty:', e); }
   try { await t3d.init((f) => progress.set('t3d', f)); } catch (e) { console.warn('mapa 3D niedostępna:', e); t3d = null; progress.set('t3d', 1); }
   const in3d = (x: number, z: number) => !!t3d && t3d.covers(x, z);
@@ -168,10 +188,11 @@ async function boot() {
   const outer = meta.lake ?? meta.region;
   const oldHeight = (x: number, z: number) => sampleHeight(czF, x, z) ?? (westF ? sampleHeight(westF, x, z) : null) ?? areas?.heightAt(x, z) ?? sampleHeight(rgF, x, z) ?? (lakeF ? sampleHeight(lakeF, x, z) : null)
     ?? (z > outer.extent.z1 || x < outer.extent.x0 || x > outer.extent.x1 || z < outer.extent.z0 ? 0.6 : -3);
-  const blockH = (x: number, z: number) => { for (const b of blocks) { if (!b.meta) continue; const h = b.heightAt(x, z); if (h != null) return h; } return null; };
+  const blockH = (x: number, z: number) => { for (const b of blocks) { if (!b.meta || blockState.get(b)?.st !== 'shown') continue; const h = b.heightAt(x, z); if (h != null) return h; } return null; };
   for (const b of blocks) {
-    try { await b.load(scene.environment, renderer.capabilities.getMaxAnisotropy()); scene.add(b.group); console.info('kwadrat', b.meta.name, b.meta.buildings.length, 'budynków'); }
-    catch (e) { console.warn('kwadrat:', e); }
+    const st = blockState.get(b)!; if (st.st !== 'start') continue;
+    try { await b.load(scene.environment, renderer.capabilities.getMaxAnisotropy()); scene.add(b.group); st.st = 'shown'; console.info('kwadrat', b.meta.name, b.meta.buildings.length, 'budynków'); }
+    catch (e) { console.warn('kwadrat:', e); st.st = 'failed'; }
   }
   heightAt = (x, z) => blockH(x, z) ?? (in3d(x, z) ? t3d!.heightAt(x, z) : null) ?? oldHeight(x, z);
 
@@ -463,7 +484,8 @@ function frame() {
   pins?.update(camera);
   areas?.update(controls.target, camera.position.y);
   t3d?.update(camera);
-  for (const b of blocks) if (b.meta) b.update(camera.position);
+  lazyBlocks();
+  for (const b of blocks) if (b.meta && blockState.get(b)?.st === 'shown') b.update(camera.position);
   crowd?.update(dt, camera.position);
   city?.update(controls.target, camera.position.y);
   reeds?.update(controls.target, camera.position.y);
