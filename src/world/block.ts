@@ -287,9 +287,12 @@ function applyKnown(list: Bld[]) {
   }
 }
 
-function buildBuildings(list: Bld[], env: THREE.Texture | null, roofTex: THREE.Texture | null) {
+function buildBuildings(list: Bld[], env: THREE.Texture | null, roofTex: THREE.Texture | null, mode: 'all' | 'shell' | 'detail' = 'all') {
   applyKnown(list);
-  const walls = new WGeo(), roofs = new BGeo(), trim = new Geo(), glass = new Geo(), dark = new Geo();
+  // tryb 'shell' liczy tylko ściany i dachy, 'detail' tylko detale — reszta trafia do atrapy (bez pamięci)
+  const NOOP = new Proxy({}, { get: (_t, k) => (k === 'pos' ? [] : () => NOOP), set: () => true }) as never;
+  const walls: WGeo = mode === 'detail' ? NOOP : new WGeo(), roofs: BGeo = mode === 'detail' ? NOOP : new BGeo();
+  const trim: Geo = mode === 'shell' ? NOOP : new Geo(), glass: Geo = mode === 'shell' ? NOOP : new Geo(), dark: Geo = mode === 'shell' ? NOOP : new Geo();
   const cFrame = col('#f2f2ee'), cTrimDark = col('#5a5f63'), cDoor = col('#3b4146'), cGlassRail = col('#9fb3bd'), cSlab = col('#d9d6cf'), cGutter = col('#8a8f93');
   for (const [bi, B] of list.entries()) {
     const cs = Math.cos(B.th), sn = Math.sin(B.th);
@@ -435,7 +438,7 @@ function buildBuildings(list: Bld[], env: THREE.Texture | null, roofTex: THREE.T
     const V = (u: number, v: number, y: number): V3 => { const [x, z] = W(u, v); return [x, y, z]; };
     if (flat) {
       // płaszczyzna (trójkąty wachlarza po obrysie wypukłym? — siatka 1 m w obrysie)
-      const st = 1.0;
+      const st = Math.max(1.0, Math.sqrt((U1 - U0) * (V1 - V0)) / 10);   // siatka adaptacyjna (pamięć)
       for (let u = U0; u < U1 - 1e-3; u += st) for (let v = V0; v < V1 - 1e-3; v += st) {
         const u1 = Math.min(U1, u + st), v1 = Math.min(V1, v + st);
         if (!pip(ring, (u + u1) / 2, (v + v1) / 2)) continue;
@@ -509,7 +512,7 @@ function buildBuildings(list: Bld[], env: THREE.Texture | null, roofTex: THREE.T
       }
     } else {
       // dach wielospadowy po obrysie: wysokość = odległość od krawędzi × spadek (płaszczyzny jak szkielet prosty)
-      const st = 0.5;
+      const st = Math.min(2.5, Math.max(0.5, Math.min(U1 - U0, V1 - V0) / 14));
       const hmax = H, slope = H / Math.max(1, Math.min(U1 - U0, V1 - V0) / 2);
       const h = (u: number, v: number) => E + (pip(ring, u, v) ? Math.min(hmax, edgeDist(ring, u, v) * slope) : -Math.min(0.3, edgeDist(ring, u, v) * slope));
       for (let u = U0 - 0.5; u < U1 + 0.5; u += st) for (let v = V0 - 0.5; v < V1 + 0.5; v += st) {
@@ -539,7 +542,8 @@ function buildBuildings(list: Bld[], env: THREE.Texture | null, roofTex: THREE.T
   M.roof.customProgramCacheKey = () => 'blok-dach';
   const g = new THREE.Group(); g.name = 'blok-budynki';
   const add = (geo: THREE.BufferGeometry, m: THREE.Material, sh = true) => { if (!geo.getAttribute('position')?.count) return; const me = new THREE.Mesh(geo, m); me.castShadow = sh; me.receiveShadow = true; g.add(me); };
-  add(walls.buildWall(), M.wall); add(roofs.buildRoof(), M.roof); add(trim.build(), M.trim); add(glass.build(), M.glass, false); add(dark.build(), M.dark);
+  if (mode !== 'detail') { add(walls.buildWall(), M.wall); add(roofs.buildRoof(), M.roof); }
+  if (mode !== 'shell') { add(trim.build(), M.trim); add(glass.build(), M.glass, false); add(dark.build(), M.dark); }
   return g;
 }
 
@@ -1073,12 +1077,38 @@ export class Block {
     }
     if (bush.length) { const bg = buildTreesBlock(new Float32Array(bush), bush.length / 8, H); bg.name = 'centrum-krzaki'; this.group.add(bg); }
   }
+  /** Zwolnienie pamięci (geometrie, tekstury poza wspólną tablicą GTA). Obiekt nie nadaje się potem do ponownego użycia. */
+  dispose() {
+    this.group.parent?.remove(this.group);
+    this.group.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (m.geometry) m.geometry.dispose();
+      const mats = m.material ? (Array.isArray(m.material) ? m.material : [m.material]) : [];
+      for (const mt of mats) mt.dispose();
+    });
+    this.dCells.clear();
+  }
+  private dCells = new Map<string, { cx: number; cz: number; list: Bld[]; g: THREE.Group | null }>();
+  private bEnv: THREE.Texture | null = null; private bRoofTex: THREE.Texture | null = null;
+  /** Detale budynków (okna, drzwi, gzymsy) w promieniu ~420 m; dalej zwalniane — bez tego duże bloki zjadają pamięć. */
+  private updateDetail(cam: THREE.Vector3) {
+    let built = 0;
+    for (const c of this.dCells.values()) {
+      const d = Math.hypot(c.cx - cam.x, c.cz - cam.z) - 181;
+      if (!c.g && d < 420 && built < 1) {
+        c.g = buildBuildings(c.list, this.bEnv, this.bRoofTex, 'detail'); c.g.name = 'blok-detale'; this.group.add(c.g); built++;
+      } else if (c.g && d > 650) {
+        this.group.remove(c.g); c.g.traverse((o) => { const m = o as THREE.Mesh; if (m.geometry) m.geometry.dispose(); }); c.g = null;
+      }
+    }
+  }
   private gtaZone: number[] | null = null; private gtaShore: number[][][] | null = null; private gtaCurbs: number[][][] = []; private gtaCls: ((x: number, z: number) => number) | null = null;
   private mat!: THREE.MeshStandardMaterial;
   private ids: Uint8Array | null = null; private tintPx: Uint8ClampedArray | null = null;
   private grass: THREE.InstancedMesh | null = null; private grassAt = new THREE.Vector2(1e9, 1e9);
   private gTime = { value: 0 };
 
+  get baseUrl() { return this.base; }
   constructor(private base: string) { this.group.name = 'blok'; }
 
   get bounds() { return this.meta.bounds; }
@@ -1176,7 +1206,14 @@ export class Block {
     }
     let roofTex: THREE.Texture | null = null;
     if (this.meta.photo && this.photo) { roofTex = await ld('roofs.jpg'); roofTex.colorSpace = THREE.SRGBColorSpace; roofTex.flipY = false; roofTex.anisotropy = aniso; roofTex.needsUpdate = true; }
-    this.group.add(buildBuildings(this.meta.buildings, env, roofTex));
+    // budynki: bryły (ściany, dachy) dla całego bloku; okna, drzwi i detale tylko w komórkach 256 m blisko kamery
+    this.group.add(buildBuildings(this.meta.buildings, env, roofTex, 'shell'));
+    this.bEnv = env; this.bRoofTex = roofTex;
+    for (const b of this.meta.buildings) {
+      const k = `${Math.floor(b.c[0] / 256)}_${Math.floor(b.c[1] / 256)}`;
+      let c = this.dCells.get(k); if (!c) { c = { cx: (Math.floor(b.c[0] / 256) + 0.5) * 256, cz: (Math.floor(b.c[1] / 256) + 0.5) * 256, list: [], g: null }; this.dCells.set(k, c); }
+      c.list.push(b);
+    }
     this.group.add(buildSigns(this.meta.buildings, (x, z) => this.heightAt(x, z) ?? 0));
     this.group.add(buildWallSigns(this.meta.buildings));
     this.group.add(buildTerraces(this.meta.buildings));
@@ -1286,6 +1323,7 @@ export class Block {
 
   /** Wybór gęstości fragmentów gruntu wg odległości od kamery. */
   update(cam: THREE.Vector3) {
+    this.updateDetail(cam);
     this.gTime.value = performance.now() / 1000;
     if (this.grass) {
       const gy = this.heightAt(cam.x, cam.z);

@@ -9,13 +9,17 @@ function lazyBlocks() {
   for (const [B, st] of blockState) {
     const [x0, z0, x1, z1] = st.bounds;
     const d = Math.hypot(Math.max(x0 - p.x, 0, p.x - x1), Math.max(z0 - p.z, 0, p.z - z1));
-    if (st.st === 'idle' && d < 1600 && ![...blockState.values()].some((o) => o.st === 'loading')) {   // po jednym naraz
+    if (st.st === 'idle' && d < 1300 && ![...blockState.values()].some((o) => o.st === 'loading')) {   // po jednym naraz
       st.st = 'loading';
       B.load(scene.environment, renderer.capabilities.getMaxAnisotropy()).then(() => {
         scene.add(B.group); st.st = 'shown'; t3d?.setHole(st.bounds, true); console.info('kwadrat', B.meta.name);
       }).catch((e) => { st.st = 'failed'; console.warn('kwadrat:', e); });
-    } else if (st.st === 'shown' && d > 3200) { B.group.visible = false; st.st = 'hidden'; t3d.setHole(st.bounds, false); }
-    else if (st.st === 'hidden' && d < 1600) { B.group.visible = true; st.st = 'shown'; t3d.setHole(st.bounds, true); }
+    } else if (st.st === 'shown' && d > 2400) {
+      // zwolnienie pamięci: nowy, niewczytany obiekt w miejsce starego
+      t3d.setHole(st.bounds, false); B.dispose();
+      const nb = new Block(B.baseUrl);
+      blocks[blocks.indexOf(B)] = nb; blockState.delete(B); blockState.set(nb, { bounds: st.bounds, st: 'idle' });
+    }
   }
 }
 import * as THREE from 'three';
