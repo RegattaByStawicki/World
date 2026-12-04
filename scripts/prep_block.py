@@ -46,7 +46,8 @@ def ortho_mosaic(x0, z0, n, step):
         for j in range(math.floor(z0 / 256), math.floor((z0 + n * step - 1e-6) / 256) + 1):
             p = os.path.join(P.CACHE, 'orto_det', f'{i}_{j}.jpg')
             if not os.path.exists(p): continue
-            t = Image.open(p).convert('RGB').resize((int(256 / step), int(256 / step)), Image.BOX)
+            try: t = Image.open(p).convert('RGB').resize((int(256 / step), int(256 / step)), Image.BOX)
+            except Exception: print('uszkodzony kafel ortofoto', p, flush=True); continue   # odpowiedź błędu GUGiK zamiast JPG
             big.paste(t, (int(round((i * 256 - x0) / step)), int(round((j * 256 - z0) / step))))
     return np.asarray(big).astype(np.float32)
 
@@ -385,7 +386,8 @@ def _tile(i, j):
     k = (i, j)
     if k not in _TC:
         p = os.path.join(P.CACHE, 'orto_det', f'{i}_{j}.jpg')
-        _TC[k] = np.asarray(Image.open(p).convert('RGB')) if os.path.exists(p) else None
+        try: _TC[k] = np.asarray(Image.open(p).convert('RGB')) if os.path.exists(p) else None
+        except Exception: _TC[k] = None
         if len(_TC) > 16: _TC.pop(next(iter(_TC)))
     return _TC[k]
 
