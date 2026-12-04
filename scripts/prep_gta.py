@@ -188,5 +188,6 @@ def zone(name):
     print('strefa', m.shape, 'brzeg', [len(s) for s in shore], 'klasy', np.unique(best, return_counts=True))
 
 if __name__ == '__main__':
-    textures()
-    zone(sys.argv[1] if len(sys.argv) > 1 else 'dabie-centrum')
+    if '--no-tex' not in sys.argv:
+        import os; os.makedirs('public/data/tex', exist_ok=True); textures()
+    zone(next((a for a in sys.argv[1:] if not a.startswith('--')), 'dabie-centrum'))

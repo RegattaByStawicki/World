@@ -62,7 +62,7 @@ jobs:
           NOHI: '1'
         run: |
           python3 scripts/prep_block.py ${{ matrix.name }}
-          python3 scripts/prep_gta.py ${{ matrix.name }}
+          python3 scripts/prep_gta.py ${{ matrix.name }} --no-tex
           rm -rf public/data/blocks/${{ matrix.name }}/hi
           du -sh public/data/blocks/${{ matrix.name }}
       - uses: actions/upload-artifact@v4
