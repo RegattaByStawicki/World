@@ -6,9 +6,9 @@ import * as THREE from 'three';
 export const PALETTE = {
   zenith: new THREE.Color(0x3f78c0),
   mid: new THREE.Color(0x86b0da),
-  horizon: new THREE.Color(0xd3e1ea),
+  horizon: new THREE.Color(0xd9d8cc),
   sunGlow: new THREE.Color(0xfff2da),
-  fog: new THREE.Color(0xc4d4de),
+  fog: new THREE.Color(0xc9c8bb),
   sunLight: new THREE.Color(0xfff0dc),
   hemiSky: new THREE.Color(0xcfe3f2),
   hemiGround: new THREE.Color(0x6b6450),

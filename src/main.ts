@@ -50,7 +50,7 @@ renderer.shadowMap.type = THREE.PCFShadowMap;
 $('app').appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
-const fog = new THREE.FogExp2(PALETTE.fog.getHex(), 0.0003);
+const fog = new THREE.FogExp2(PALETTE.fog.getHex(), 0.0005);
 scene.fog = fog;
 const camera = new THREE.PerspectiveCamera(52, innerWidth / innerHeight, 0.3, 16000);
 camera.position.set(100, 30, -205);

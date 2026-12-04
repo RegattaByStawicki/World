@@ -10,7 +10,7 @@ import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 // → ACES + sRGB → SMAA → ekran. Woda jest renderowana osobno, bo potrzebuje koloru i głębi sceny.
 
 const GRADE = {
-  uniforms: { tDiffuse: { value: null }, uVig: { value: 0.32 }, uSat: { value: 1.06 }, uCon: { value: 1.04 }, uWarm: { value: 0.03 } },
+  uniforms: { tDiffuse: { value: null }, uVig: { value: 0.42 }, uSat: { value: 0.8 }, uCon: { value: 1.1 }, uWarm: { value: 0.06 } },
   vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
   fragmentShader: `
     uniform sampler2D tDiffuse; uniform float uVig; uniform float uSat; uniform float uCon; uniform float uWarm; varying vec2 vUv;
@@ -20,7 +20,10 @@ const GRADE = {
       vec3 col = mix(vec3(l), c.rgb, uSat);
       col = (col - 0.18) * uCon + 0.18;                // kontrast wokol szarosci 18%
 
-      col *= vec3(1.0 + uWarm, 1.0, 1.0 - uWarm);      // lekko cieply ton
+      // look GTA IV: przygaszone, zoltawe swiatla, oliwkowe cienie, lekko podniesione czernie
+      float t = clamp(l * 2.2, 0.0, 1.0);
+      col *= mix(vec3(0.95, 1.0, 0.93), vec3(1.0 + uWarm, 1.0 + uWarm * 0.35, 1.0 - uWarm * 1.6), t);
+      col = col * 0.97 + vec3(0.012, 0.012, 0.008);
       vec2 d = vUv - 0.5; float v = 1.0 - uVig * dot(d, d) * 2.2;
       gl_FragColor = vec4(max(col, 0.0) * v, c.a);
     }`,
@@ -51,7 +54,7 @@ export class Pipeline {
     this.gtao.blendIntensity = 0.9;
     this.gtao.updateGtaoMaterial({ radius: 1.6, distanceExponent: 1.4, thickness: 2.5, scale: 1.25, samples: 12, distanceFallOff: 1 });
     this.gtao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 12 });
-    this.bloom = new UnrealBloomPass(new THREE.Vector2(w, h), 0.14, 0.35, 0.86);
+    this.bloom = new UnrealBloomPass(new THREE.Vector2(w, h), 0.28, 0.5, 0.78);
     this.grade = new ShaderPass(GRADE);
     this.output = new OutputPass();
     this.smaa = new SMAAPass();
