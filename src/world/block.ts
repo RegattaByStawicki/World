@@ -15,7 +15,7 @@ export interface BlockMeta {
 interface Bld {
   c: [number, number]; th: number; ring: [number, number][]; g: number; eave: number;
   roof: { type: 'flat' | 'gable' | 'hip' | 'arch' | 'hipcx'; ridge?: 'u' | 'v'; h?: number };
-  roofC: string; wall: string; kind: 'res' | 'ind' | 'small'; fl: number; type: string; atl?: number[];
+  roofC: string; wall: string; kind: 'res' | 'ind' | 'small'; fl: number; type: string; atl?: number[]; gates?: number;
 }
 type V3 = [number, number, number];
 
@@ -256,8 +256,8 @@ class WGeo extends Geo {
 }
 
 // znane budynki (kolory ścian i charakter wg opisu z przelotu i dawnych ręcznych modeli): punkt wewnątrz obrysu
-const KNOWN: { at: [number, number]; wall: string; kind: Bld['kind']; fl?: number; name: string; roof?: Bld['roof']; roofC?: string }[] = [
-  { at: [31.8, 37.2], wall: '#e4dfc8', kind: 'ind', fl: 2, name: 'Hala KS TSUNAMI', roof: { type: 'gable', ridge: 'v', h: 4.2 }, roofC: '#5aa39a' },
+const KNOWN: { at: [number, number]; wall: string; kind: Bld['kind']; fl?: number; name: string; roof?: Bld['roof']; roofC?: string; gates?: number }[] = [
+  { at: [31.8, 37.2], wall: '#e4dfc8', kind: 'ind', fl: 2, name: 'Hala KS TSUNAMI', roof: { type: 'gable', ridge: 'v', h: 4.2 }, roofC: '#5aa39a', gates: 2 },
   { at: [53.35, 40.75], wall: '#3c5ea6', kind: 'ind', name: 'zielona hala łukowa (niebieskie szczyty)', roofC: '#6b6d43' },
   { at: [-41, -22], wall: '#ebe6da', kind: 'res', fl: 2, name: 'Centrum Żeglarskie' },
   { at: [-18, -18], wall: '#ebe6da', kind: 'res', fl: 2, name: 'Centrum Żeglarskie' },
@@ -282,7 +282,7 @@ function applyKnown(list: Bld[]) {
   for (const k of KNOWN) for (const B of list) {
     const cs = Math.cos(B.th), sn = Math.sin(B.th), u = (k.at[0] - B.c[0]) * cs + (k.at[1] - B.c[1]) * sn, v = -(k.at[0] - B.c[0]) * sn + (k.at[1] - B.c[1]) * cs;
     if (!pip(B.ring, u, v)) continue;
-    B.wall = k.wall; B.kind = k.kind; if (k.fl) B.fl = k.fl; if (k.roof) B.roof = k.roof; if (k.roofC) { B.roofC = k.roofC; delete (B as { atl?: unknown }).atl; }
+    B.wall = k.wall; B.kind = k.kind; if (k.fl) B.fl = k.fl; if (k.roof) B.roof = k.roof; if (k.gates) B.gates = k.gates; if (k.roofC) { B.roofC = k.roofC; delete (B as { atl?: unknown }).atl; }
   }
 }
 
@@ -364,8 +364,9 @@ function buildBuildings(list: Bld[], env: THREE.Texture | null, roofTex: THREE.T
             glass.box(O, T, Nw, s, s + 2.4, yb, yb + Math.min(1.2, fh * 0.22), 0, 0.03, cFrame);
             trim.box(O, T, Nw, s - 0.06, s + 2.46, yb - 0.08, yb, 0, 0.08, cFrame);
           }
-          if (L > 14 && hash(bi, i) < 0.6) {
-            const dw = Math.min(5, L * 0.25), s0 = L / 2 - dw / 2, dh = Math.min(4.5, (E - g) * 0.65);
+          const ng = B.gates ? (L > 14 ? B.gates : 0) : (L > 14 && hash(bi, i) < 0.6 ? 1 : 0);
+          for (let gi = 0; gi < ng; gi++) {
+            const dw = Math.min(4.5, L * 0.22), s0 = (L * (gi + 1)) / (ng + 1) - dw / 2, dh = Math.min(4.2, (E - g) * 0.7);
             dark.box(O, T, Nw, s0, s0 + dw, g, g + dh, 0, 0.06, col('#b9bfc3'));
             for (let y = g + 0.5; y < g + dh; y += 0.55) trim.box(O, T, Nw, s0, s0 + dw, y, y + 0.04, 0.06, 0.09, col('#8e959a'));
             trim.box(O, T, Nw, s0 - 0.15, s0 + dw + 0.15, g + dh, g + dh + 0.25, 0, 0.15, cGutter);
@@ -743,16 +744,52 @@ function buildQuays(quays: BlockMeta['quays']) {
 }
 
 // ===================== napisy na dachach =====================
+/** Szyldy na ścianach: budynek w punkcie (x, z), ściana zwrócona w kierunku dir. */
+const WALL_SIGNS: { x: number; z: number; dir: [number, number]; lines: string[]; bg: string; fg: string; w: number; h: number }[] = [
+  { x: 31.8, z: 37.2, dir: [0, -1], lines: ['TSUNAMI'], bg: '#1d4f91', fg: '#ffffff', w: 7, h: 1.6 },
+  { x: 31.8, z: 37.2, dir: [-1, 0], lines: ['KLUB SPORTOWY TSUNAMI'], bg: '#1d4f91', fg: '#ffffff', w: 9, h: 1.2 },
+  { x: -18, z: -18, dir: [0, -1], lines: ['CENTRUM ŻEGLARSKIE'], bg: '#0f3d6e', fg: '#ffffff', w: 8, h: 1.0 },
+  { x: -41, z: -22, dir: [0, -1], lines: ['MARINA · BOSMANAT'], bg: '#0f3d6e', fg: '#ffffff', w: 5, h: 0.7 },
+];
+function buildWallSigns(list: Bld[]) {
+  const g = new THREE.Group(); g.name = 'blok-szyldy';
+  for (const S of WALL_SIGNS) {
+    const B = list.find((b) => { const cs = Math.cos(b.th), sn = Math.sin(b.th); const u = (S.x - b.c[0]) * cs + (S.z - b.c[1]) * sn, v = -(S.x - b.c[0]) * sn + (S.z - b.c[1]) * cs; return pip(b.ring, u, v); });
+    if (!B) continue;
+    const cs = Math.cos(B.th), sn = Math.sin(B.th), W = ([u, v]: [number, number]) => [B.c[0] + u * cs - v * sn, B.c[1] + u * sn + v * cs];
+    let best = -2, bp: number[] = [], bn = [0, 0], bt = [0, 0], bl = 0;
+    for (let k = 0; k < B.ring.length; k++) {
+      const a = W(B.ring[k]), b = W(B.ring[(k + 1) % B.ring.length]), L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (L < 4) continue;
+      const t = [(b[0] - a[0]) / L, (b[1] - a[1]) / L]; let n = [t[1], -t[0]];
+      const m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]; if ((m[0] - B.c[0]) * n[0] + (m[1] - B.c[1]) * n[1] < 0) n = [-n[0], -n[1]];
+      const d = n[0] * S.dir[0] + n[1] * S.dir[1];
+      if (d > best) { best = d; bp = m; bn = n; bt = t; bl = L; }
+    }
+    if (best < 0.3) continue;
+    const w = Math.min(S.w, bl * 0.8), h = S.h * (w / S.w), y = B.g + B.eave - h / 2 - 0.5;
+    const tex = textTex(S.lines, S.bg, S.fg, w / h);
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.5, emissive: 0x111111 }));
+    const nV = new THREE.Vector3(bn[0], 0, bn[1]), r = new THREE.Vector3(bn[1], 0, -bn[0]);
+    m.matrixAutoUpdate = false; m.matrix.makeBasis(r, new THREE.Vector3(0, 1, 0), nV).setPosition(bp[0] + bn[0] * 0.12, y, bp[1] + bn[1] * 0.12);
+    // rama szyldu
+    const fr = new THREE.Mesh(new THREE.BoxGeometry(w + 0.16, h + 0.16, 0.1), new THREE.MeshStandardMaterial({ color: 0xd8dadc, roughness: 0.4, metalness: 0.6 }));
+    fr.matrixAutoUpdate = false; fr.matrix.makeBasis(r, new THREE.Vector3(0, 1, 0), nV).setPosition(bp[0] + bn[0] * 0.06, y, bp[1] + bn[1] * 0.06);
+    void bt;
+    g.add(fr, m);
+  }
+  return g;
+}
 const SIGNS: { x: number; z: number; lines: string[]; bg: string; fg: string }[] = [
   { x: -630, z: -339, lines: ['YACHT KLUB', 'POLSKI SZCZECIN'], bg: '#e6e8ea', fg: '#1f5a3a' },
 ];
-function textTex(lines: string[], bg: string, fg: string) {
-  const c = document.createElement('canvas'); c.width = 1024; c.height = 512;
-  const x = c.getContext('2d')!; x.fillStyle = bg; x.fillRect(0, 0, 1024, 512);
+function textTex(lines: string[], bg: string, fg: string, aspect = 2) {
+  const H = aspect > 4 ? 256 : 512, Wd = Math.min(2048, Math.round(H * aspect));
+  const c = document.createElement('canvas'); c.width = Wd; c.height = H;
+  const x = c.getContext('2d')!; x.fillStyle = bg; x.fillRect(0, 0, Wd, H);
   x.fillStyle = fg; x.textAlign = 'center'; x.textBaseline = 'middle';
-  const fs = Math.min(190, 900 / Math.max(...lines.map((l) => l.length)) * 1.6);
+  const fs = Math.min(H * 0.37 * (lines.length > 1 ? 1 : 1.6), (Wd * 0.88) / Math.max(...lines.map((l) => l.length)) * 1.6);
   x.font = `bold ${fs}px Arial, sans-serif`;
-  lines.forEach((l, i) => x.fillText(l, 512, 256 + (i - (lines.length - 1) / 2) * fs * 1.15));
+  lines.forEach((l, i) => x.fillText(l, Wd / 2, H / 2 + (i - (lines.length - 1) / 2) * fs * 1.15));
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t;
 }
 function buildSigns(list: Bld[], heightAt: (x: number, z: number) => number) {
@@ -866,20 +903,22 @@ function buildLandStuff(meta: BlockMeta, heightAt: (x: number, z: number) => num
     for (const im of [hull, cab, stand, tarp]) { im.castShadow = true; im.receiveShadow = true; im.computeBoundingSphere(); g.add(im); }
   }
   if (cars.length) {
-    const body = new THREE.BoxGeometry(1, 0.42, 1).translate(0, 0.45, 0);
-    const top = new THREE.BoxGeometry(0.55, 0.36, 0.9).translate(-0.05, 0.84, 0);
-    const wheels = new THREE.CylinderGeometry(0.33, 0.33, 0.95, 10).rotateX(Math.PI / 2);
+    // auto w metrach (dł. 4.5, szer. 1.8, wys. 1.45); instancja skaluje tylko długość
+    const body = new THREE.BoxGeometry(4.5, 0.55, 1.78).translate(0, 0.63, 0);
+    const bumpF = new THREE.BoxGeometry(0.12, 0.22, 1.7).translate(2.28, 0.45, 0), bumpR = bumpF.clone().translate(-4.56, 0, 0);
+    const roof = new THREE.BoxGeometry(2.25, 0.07, 1.5).translate(-0.3, 1.42, 0);
+    const pA = new THREE.BoxGeometry(0.1, 0.52, 1.52).translate(0.8, 1.15, 0), pC = new THREE.BoxGeometry(0.1, 0.52, 1.52).translate(-1.4, 1.15, 0);
+    const wheels = new THREE.CylinderGeometry(0.33, 0.33, 0.24, 14).rotateX(Math.PI / 2);
     const merge = (gs: THREE.BufferGeometry[]) => { const out = new THREE.BufferGeometry(); const P: number[] = [], Nn: number[] = []; for (const q_ of gs) { const n = q_.toNonIndexed(); n.computeVertexNormals(); P.push(...(n.getAttribute('position').array as Float32Array)); Nn.push(...(n.getAttribute('normal').array as Float32Array)); } out.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); out.setAttribute('normal', new THREE.Float32BufferAttribute(Nn, 3)); return out; };
-    const bodyIm = new THREE.InstancedMesh(merge([body, top]), new THREE.MeshStandardMaterial({ roughness: 0.3, metalness: 0.5, envMapIntensity: 1 }), cars.length);
-    const wh = new THREE.InstancedMesh(merge([wheels.clone().translate(0.32, 0.33, 0), wheels.clone().translate(-0.32, 0.33, 0)]), new THREE.MeshStandardMaterial({ color: 0x1b1d1f, roughness: 0.8 }), cars.length);
-    const win = new THREE.InstancedMesh(new THREE.BoxGeometry(0.57, 0.28, 0.92).translate(-0.05, 0.85, 0), new THREE.MeshStandardMaterial({ color: 0x1e2a33, roughness: 0.1, metalness: 0.8 }), cars.length);
+    const bodyIm = new THREE.InstancedMesh(merge([body, roof, pA, pC]), new THREE.MeshStandardMaterial({ roughness: 0.3, metalness: 0.5, envMapIntensity: 1 }), cars.length);
+    const wh = new THREE.InstancedMesh(merge([...[1.45, -1.4].flatMap((x) => [0.78, -0.78].map((z) => wheels.clone().translate(x, 0.33, z) as THREE.BufferGeometry)), bumpF, bumpR]), new THREE.MeshStandardMaterial({ color: 0x1b1d1f, roughness: 0.8 }), cars.length);
+    const win = new THREE.InstancedMesh(new THREE.BoxGeometry(2.2, 0.5, 1.54).translate(-0.3, 1.15, 0), new THREE.MeshStandardMaterial({ color: 0x1e2a33, roughness: 0.1, metalness: 0.8 }), cars.length);
     cars.forEach(([x, z, ang, L, r, gg, b], k) => {
       const y0 = heightAt(x, z);
       e.set(0, -ang, 0); q.setFromEuler(e);
       const Lc = Math.min(4.9, Math.max(3.8, L));
-      bodyIm.setMatrixAt(k, m4.compose(v.set(x, y0, z), q, sc.set(Lc, 1.15, 1.8)));
-      wh.setMatrixAt(k, m4.compose(v.set(x, y0, z), q, sc.set(Lc, 1, 1.75)));
-      win.setMatrixAt(k, m4.compose(v.set(x, y0, z), q, sc.set(Lc, 1.15, 1.82)));
+      m4.compose(v.set(x, y0, z), q, sc.set(Lc / 4.5, 1, 1));
+      bodyIm.setMatrixAt(k, m4); wh.setMatrixAt(k, m4); win.setMatrixAt(k, m4);
       cl.setRGB(r / 255, gg / 255, b / 255, THREE.SRGBColorSpace).multiplyScalar(1.25);
       bodyIm.setColorAt(k, cl);
     });
@@ -984,6 +1023,7 @@ private gtaZone: number[] | null = null; private gtaShore: number[][][] | null =
     if (this.meta.photo) { roofTex = await ld('roofs.jpg'); roofTex.colorSpace = THREE.SRGBColorSpace; roofTex.flipY = false; roofTex.anisotropy = aniso; roofTex.needsUpdate = true; }
     this.group.add(buildBuildings(this.meta.buildings, env, roofTex));
     this.group.add(buildSigns(this.meta.buildings, (x, z) => this.heightAt(x, z) ?? 0));
+    this.group.add(buildWallSigns(this.meta.buildings));
     const td = new Float32Array(await inflate64(this.meta.trees));
     this.group.add(buildTreesBlock(td, this.meta.ntrees, (x, z) => this.heightAt(x, z) ?? 0));
     this.group.add(buildRoads(this.meta.roads, (x, z) => this.heightAt(x, z) ?? 0, this.photo));
