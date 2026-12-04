@@ -32,7 +32,7 @@ export function buildPins(list: OsmMarina[], heightAt: (x: number, z: number) =>
       const order = items.map((it) => ({ it, d: cam.position.distanceTo(it.at) })).sort((a, b) => a.it.prio - b.it.prio || a.d - b.d);
       const boxes: [number, number, number, number][] = [];
       for (const { it, d } of order) {
-        let vis = d > 160;
+        let vis = d > 160 && cam.position.y > 45;   // nisko (z wody, spacer) bez napisów
         const h = d * 0.035, lift = Math.min(d * 0.06, 400);
         if (vis) {
           it.s.scale.set(h * it.aspect, h, 1);

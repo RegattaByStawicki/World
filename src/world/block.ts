@@ -987,7 +987,84 @@ export class Block {
   private gn = 0;
   private chunks: { mesh: THREE.Mesh | null; far: THREE.Mesh | null; cx: number; cz: number; i: number; j: number; mat: THREE.MeshStandardMaterial | null; lo: THREE.Texture | null; hi: THREE.Texture | null; hiLoading: boolean; tPhoto: { value: THREE.Texture | null } }[] = [];
   private aniso = 8; private url = (f: string) => f; private photo = false;
-private gtaZone: number[] | null = null; private gtaShore: number[][][] | null = null; private gtaCurbs: number[][][] = []; private gtaCls: ((x: number, z: number) => number) | null = null;
+  /** Wyposażenie Centrum Żeglarskiego (docs/centrum-gta.md, krok 4): latarnie, ławki, kosze na promenadzie,
+   *  łodzie na kozłach na placu przy TSUNAMI, krzaki przy budynkach. */
+  private addCentrumProps() {
+    const cls = this.gtaCls, shore = this.gtaShore; if (!cls || !shore) return;
+    const AX0 = -170, AX1 = 70, AZ0 = -100, AZ1 = 120, inA = (x: number, z: number) => x > AX0 && x < AX1 && z > AZ0 && z < AZ1;
+    const H = (x: number, z: number) => this.heightAt(x, z) ?? 0;
+    const bl = this.meta.buildings.filter((b) => Math.hypot(b.c[0], b.c[1]) < 260);
+    const inBld = (x: number, z: number, pad = 1.2) => bl.some((b) => {
+      const cs = Math.cos(b.th), sn = Math.sin(b.th), u = (x - b.c[0]) * cs + (z - b.c[1]) * sn, v = -(x - b.c[0]) * sn + (z - b.c[1]) * cs;
+      return pip(b.ring, u, v) || pip(b.ring, u + pad, v) || pip(b.ring, u - pad, v) || pip(b.ring, u, v + pad) || pip(b.ring, u, v - pad);
+    });
+    const paved = (x: number, z: number) => { const c = cls(x, z); return c === 1 || c === 2; };
+    const G = new Geo(), Gl = new Geo();
+    const cPole = col('#3b4045'), cWood = col('#8b6b4c'), cMetal = col('#555a5f'), cBin = col('#2f5d3a'), cLamp = col('#fff3d6');
+    for (const line of shore) {
+      let acc = 0;
+      for (let k = 1; k < line.length; k++) {
+        const [ax, az] = line[k - 1], [bx, bz] = line[k], L = Math.hypot(bx - ax, bz - az); if (!L) continue;
+        const tx = (bx - ax) / L, tz = (bz - az) / L;
+        const before = acc; acc += L;
+        for (const [period, off, kind] of [[18, 0, 0], [18, 9, 1]] as const) {
+          const m = Math.floor((acc - off) / period); if (m < 1 || Math.floor((before - off) / period) === m) continue;
+          let nx = -tz, nz = tx; if (cls(bx + nx * 3, bz + nz * 3) === 255) { nx = -nx; nz = -nz; }
+          const d = kind === 0 ? 2.2 : 3.6, x = bx + nx * d, z = bz + nz * d;
+          if (!inA(x, z) || !paved(x, z) || inBld(x, z)) continue;
+          // N: w stronę wody; T: wzdłuż brzegu
+          const y = H(x, z), O: [number, number] = [x, z], T: [number, number] = [tx, tz], N: [number, number] = [-nx, -nz];
+          if (kind === 0) {
+            G.box(O, T, N, -0.18, 0.18, y - 0.2, y + 0.35, -0.18, 0.18, cPole, true);
+            G.box(O, T, N, -0.06, 0.06, y, y + 4.6, -0.06, 0.06, cPole, true);
+            G.box(O, T, N, -0.04, 0.04, y + 4.5, y + 4.6, -0.06, 0.9, cPole, true);
+            G.box(O, T, N, -0.2, 0.2, y + 4.38, y + 4.52, 0.65, 1.15, cPole, true);
+            Gl.box(O, T, N, -0.17, 0.17, y + 4.34, y + 4.38, 0.68, 1.12, cLamp, true);
+          } else {
+            for (const sx of [-0.75, 0.75]) G.box(O, T, N, sx - 0.04, sx + 0.04, y, y + 0.45, -0.2, 0.25, cMetal, true);
+            for (let j = 0; j < 3; j++) G.box(O, T, N, -0.95, 0.95, y + 0.43, y + 0.47, -0.2 + j * 0.16, -0.08 + j * 0.16, cWood, true);
+            for (let j = 0; j < 2; j++) G.box(O, T, N, -0.95, 0.95, y + 0.6 + j * 0.16, y + 0.7 + j * 0.16, -0.27, -0.23, cWood, true);
+            for (const sx of [-0.75, 0.75]) G.box(O, T, N, sx - 0.03, sx + 0.03, y + 0.45, y + 0.9, -0.29, -0.23, cMetal, true);
+            G.box(O, T, N, 1.35, 1.75, y, y + 0.85, -0.2, 0.2, cBin, true);
+            G.box(O, T, N, 1.32, 1.78, y + 0.85, y + 0.92, -0.23, 0.23, col('#24282b'), true);
+          }
+        }
+      }
+    }
+    const g = new THREE.Group(); g.name = 'centrum-wyposazenie';
+    if (G.pos.length) { const m = new THREE.Mesh(G.build(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, metalness: 0.2 })); m.castShadow = m.receiveShadow = true; g.add(m); }
+    if (Gl.pos.length) g.add(new THREE.Mesh(Gl.build(), new THREE.MeshStandardMaterial({ vertexColors: true, emissive: 0xffe2a8, emissiveIntensity: 0.6 })));
+    this.group.add(g);
+    const cars = this.meta.cars ?? [];
+    const boats = this.meta.boats ?? (this.meta.boats = []);
+    let sd = 5; const r = () => ((sd = (sd * 16807) % 2147483647) / 2147483647);
+    for (let x = 10; x <= 64; x += 4.2) for (let z = 74; z <= 116; z += 11) {
+      const L = 6.5 + r() * 3.5, W = 2.3 + L * 0.08;
+      if (!paved(x, z) || !paved(x, z - L / 2) || !paved(x, z + L / 2) || inBld(x, z, 2) || cars.some((c) => Math.hypot(c[0] - x, c[1] - z) < 4)) continue;
+      if (r() < 0.15) continue;
+      const tarp = r() < 0.3;
+      boats.push([x, z, Math.PI / 2 + (r() - 0.5) * 0.06, L, W, 0.9 + 0.28 * L, tarp ? 40 : 235, tarp ? 90 : 236, tarp ? 200 : 236]);
+    }
+    const bush: number[] = [];
+    for (const b of bl) {
+      if (!inA(b.c[0], b.c[1])) continue;
+      const cs = Math.cos(b.th), sn = Math.sin(b.th);
+      for (let k = 0; k < b.ring.length; k++) {
+        const [u0, v0] = b.ring[k], [u1, v1] = b.ring[(k + 1) % b.ring.length], L = Math.hypot(u1 - u0, v1 - v0);
+        const nu = (v1 - v0) / (L || 1), nv = -(u1 - u0) / (L || 1);
+        for (let t = 1.5; t < L - 1; t += 2.6 + r() * 1.5) {
+          let u = u0 + (u1 - u0) * (t / L), v = v0 + (v1 - v0) * (t / L);
+          const sgn = pip(b.ring, u + nu * 0.5, v + nv * 0.5) ? -1 : 1; u += nu * 1.1 * sgn; v += nv * 1.1 * sgn;
+          const x = b.c[0] + u * cs - v * sn, z = b.c[1] + u * sn + v * cs;
+          if (cls(x, z) !== 0 || r() < 0.35) continue;
+          const gv = 0.8 + r() * 0.4;
+          bush.push(x, z, 1.1 + r() * 0.8, 0.6 + r() * 0.4, 0, 55 * gv, 92 * gv, 38 * gv);
+        }
+      }
+    }
+    if (bush.length) { const bg = buildTreesBlock(new Float32Array(bush), bush.length / 8, H); bg.name = 'centrum-krzaki'; this.group.add(bg); }
+  }
+  private gtaZone: number[] | null = null; private gtaShore: number[][][] | null = null; private gtaCurbs: number[][][] = []; private gtaCls: ((x: number, z: number) => number) | null = null;
   private mat!: THREE.MeshStandardMaterial;
   private ids: Uint8Array | null = null; private tintPx: Uint8ClampedArray | null = null;
   private grass: THREE.InstancedMesh | null = null; private grassAt = new THREE.Vector2(1e9, 1e9);
@@ -1108,6 +1185,7 @@ private gtaZone: number[] | null = null; private gtaShore: number[][][] | null =
       }
       const m = new THREE.Mesh(G.build(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 })); m.name = 'gta-krawezniki'; m.receiveShadow = true; this.group.add(m);
     }
+    this.addCentrumProps();
     this.group.add(buildLandStuff(this.meta, (x, z) => this.heightAt(x, z) ?? 0));
     // piksele map materiałów i koloru (do rozsiewania kępek trawy)
     const px = (img: HTMLImageElement | ImageBitmap) => { const c = document.createElement('canvas'); c.width = img.width; c.height = img.height; const x = c.getContext('2d', { willReadFrequently: true })!; x.drawImage(img, 0, 0); return x.getImageData(0, 0, img.width, img.height).data; };
