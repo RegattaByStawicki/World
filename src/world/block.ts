@@ -346,6 +346,15 @@ function buildBuildings(list: Bld[], env: THREE.Texture | null, roofTex: THREE.T
         trim.box(O, T, Nw, -0.1, L + 0.1, E + 0.75, E + 0.85, -0.3, 0.12, kind === 1 ? cGutter : cSlab);
       } else {
         trim.box(O, T, Nw, -0.05, L + 0.05, E - 0.18, E, 0, 0.14, cGutter);     // rynna/listwa okapu
+        if (kind !== 1) {
+          trim.box(O, T, Nw, -0.08, L + 0.08, E - 0.42, E - 0.18, 0, 0.26, cSlab);   // gzyms podokapowy
+          trim.box(O, T, Nw, -0.06, L + 0.06, E - 0.55, E - 0.42, 0, 0.12, cSlab);
+        }
+      }
+      // gzymsy międzypiętrowe
+      if (kind === 0 && B.fl >= 2) for (let f = 1; f < B.fl; f++) {
+        const yy = g + ((E - g) / B.fl) * f;
+        trim.box(O, T, Nw, -0.04, L + 0.04, yy - 0.12, yy + 0.04, 0, 0.07, cSlab);
       }
       // cokół
       trim.box(O, T, Nw, -0.02, L + 0.02, g - 0.5, g + 0.45, 0, 0.05, kind === 1 ? col('#6d7174') : col('#8b8580'));
@@ -389,7 +398,14 @@ function buildBuildings(list: Bld[], env: THREE.Texture | null, roofTex: THREE.T
               const door = f === 0 && k === Math.floor(nb / 2) && i === 0;
               if (door) {
                 dark.box(O, T, Nw, s - 0.6, s + 0.6, g, g + 2.2, 0, 0.04, cDoor);
-                trim.box(O, T, Nw, s - 0.8, s + 0.8, g + 2.2, g + 2.35, 0, 0.5, cSlab);   // daszek
+                glass.box(O, T, Nw, s - 0.45, s + 0.45, g + 1.05, g + 2.05, 0.04, 0.06, cFrame);       // przeszklenie drzwi
+                trim.box(O, T, Nw, s - 0.72, s - 0.6, g, g + 2.32, 0, 0.1, cFrame);                     // ościeżnica
+                trim.box(O, T, Nw, s + 0.6, s + 0.72, g, g + 2.32, 0, 0.1, cFrame);
+                trim.box(O, T, Nw, s - 0.72, s + 0.72, g + 2.2, g + 2.32, 0, 0.1, cFrame);
+                trim.box(O, T, Nw, s - 1.0, s + 1.0, g + 2.45, g + 2.58, 0, 1.1, cSlab);               // daszek
+                trim.box(O, T, Nw, s - 1.0, s + 1.0, g + 2.58, g + 2.62, 0.05, 1.1, cGutter);
+                trim.box(O, T, Nw, s - 1.1, s + 1.1, g - 0.3, g + 0.15, 0, 1.0, col('#9a968e'));        // stopień
+                continue;
                 continue;
               }
               glass.box(O, T, Nw, s - ww / 2, s + ww / 2, y0, y0 + wh, 0, 0.02, cFrame);
@@ -398,6 +414,7 @@ function buildBuildings(list: Bld[], env: THREE.Texture | null, roofTex: THREE.T
               trim.box(O, T, Nw, s - ww / 2, s + ww / 2, y0 + wh, y0 + wh + 0.07, 0, 0.07, cFrame);
               trim.box(O, T, Nw, s - 0.03, s + 0.03, y0, y0 + wh, 0.01, 0.05, cFrame);
               trim.box(O, T, Nw, s - ww / 2 - 0.12, s + ww / 2 + 0.12, y0 - 0.08, y0, 0, 0.14, cSlab);   // parapet
+              trim.box(O, T, Nw, s - ww / 2 - 0.1, s + ww / 2 + 0.1, y0 + wh + 0.07, y0 + wh + 0.2, 0, 0.05, cSlab);   // nadproże
               if (balc && f > 0 && k % 2 === 0 && i % 2 === 0) {
                 const by = g + f * fh;
                 trim.box(O, T, Nw, s - 1.6, s + 1.6, by - 0.18, by, 0, 1.3, cSlab);
@@ -744,6 +761,41 @@ function buildQuays(quays: BlockMeta['quays']) {
 }
 
 // ===================== napisy na dachach =====================
+/** Tarasy drewniane z barierką szklaną przy ścianie zwróconej w kierunku dir. */
+const TERRACES: { x: number; z: number; dir: [number, number]; depth: number }[] = [
+  { x: -18, z: -18, dir: [0, -1], depth: 3.5 },
+  { x: -41, z: -22, dir: [0, -1], depth: 3.0 },
+];
+function buildTerraces(list: Bld[]) {
+  const G = new Geo(), Gg = new Geo(), wood = col('#8b6b4c'), post = col('#cfd2d4');
+  for (const S of TERRACES) {
+    const B = list.find((b) => { const cs = Math.cos(b.th), sn = Math.sin(b.th); const u = (S.x - b.c[0]) * cs + (S.z - b.c[1]) * sn, v = -(S.x - b.c[0]) * sn + (S.z - b.c[1]) * cs; return pip(b.ring, u, v); });
+    if (!B) continue;
+    const cs = Math.cos(B.th), sn = Math.sin(B.th), W = ([u, v]: [number, number]) => [B.c[0] + u * cs - v * sn, B.c[1] + u * sn + v * cs];
+    let best = -2, A: number[] = [], t: number[] = [], n: number[] = [], L = 0;
+    for (let k = 0; k < B.ring.length; k++) {
+      const a = W(B.ring[k]), b = W(B.ring[(k + 1) % B.ring.length]), l = Math.hypot(b[0] - a[0], b[1] - a[1]); if (l < 5) continue;
+      const tt = [(b[0] - a[0]) / l, (b[1] - a[1]) / l]; let nn = [tt[1], -tt[0]];
+      const m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]; if ((m[0] - B.c[0]) * nn[0] + (m[1] - B.c[1]) * nn[1] < 0) nn = [-nn[0], -nn[1]];
+      const d = nn[0] * S.dir[0] + nn[1] * S.dir[1]; if (d > best) { best = d; A = a; t = tt; n = nn; L = l; }
+    }
+    if (best < 0.3) continue;
+    const O: [number, number] = [A[0], A[1]], T: [number, number] = [t[0], t[1]], N: [number, number] = [n[0], n[1]];
+    const y = B.g + 0.45, D = S.depth, s0 = 0.6, s1 = L - 0.6;
+    G.box(O, T, N, s0, s1, B.g - 0.2, y, 0, D, wood, true);                                  // pokład
+    for (let s = s0; s < s1 - 0.01; s += 0.15) G.box(O, T, N, s, s + 0.012, y - 0.002, y + 0.004, 0, D, col('#5e4632'), true);   // szpary desek
+    for (let s = s0; s <= s1 + 0.01; s += Math.max(1.2, (s1 - s0) / Math.round((s1 - s0) / 1.6))) G.box(O, T, N, s - 0.04, s + 0.04, y, y + 1.05, D - 0.1, D - 0.02, post, true);
+    G.box(O, T, N, s0, s1, y + 1.0, y + 1.08, D - 0.12, D, post, true);                       // pochwyt
+    Gg.box(O, T, N, s0, s1, y + 0.1, y + 0.95, D - 0.07, D - 0.05, col('#9fb3bd'), true);     // szkło
+    // boki
+    for (const sb of [s0, s1]) G.box(O, T, N, sb - 0.04, sb + 0.04, y + 1.0, y + 1.08, 0, D, post, true);
+    for (const sb of [s0, s1]) Gg.box(O, T, N, sb - 0.01, sb + 0.01, y + 0.1, y + 0.95, 0.2, D - 0.1, col('#9fb3bd'), true);
+  }
+  const g = new THREE.Group(); g.name = 'blok-tarasy';
+  if (G.pos.length) { const m = new THREE.Mesh(G.build(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7 })); m.castShadow = m.receiveShadow = true; g.add(m); }
+  if (Gg.pos.length) g.add(new THREE.Mesh(Gg.build(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.05, metalness: 0.2, transparent: true, opacity: 0.35 })));
+  return g;
+}
 /** Szyldy na ścianach: budynek w punkcie (x, z), ściana zwrócona w kierunku dir. */
 const WALL_SIGNS: { x: number; z: number; dir: [number, number]; lines: string[]; bg: string; fg: string; w: number; h: number }[] = [
   { x: 31.8, z: 37.2, dir: [0, -1], lines: ['TSUNAMI'], bg: '#1d4f91', fg: '#ffffff', w: 7, h: 1.6 },
@@ -1024,6 +1076,7 @@ private gtaZone: number[] | null = null; private gtaShore: number[][][] | null =
     this.group.add(buildBuildings(this.meta.buildings, env, roofTex));
     this.group.add(buildSigns(this.meta.buildings, (x, z) => this.heightAt(x, z) ?? 0));
     this.group.add(buildWallSigns(this.meta.buildings));
+    this.group.add(buildTerraces(this.meta.buildings));
     const td = new Float32Array(await inflate64(this.meta.trees));
     this.group.add(buildTreesBlock(td, this.meta.ntrees, (x, z) => this.heightAt(x, z) ?? 0));
     this.group.add(buildRoads(this.meta.roads, (x, z) => this.heightAt(x, z) ?? 0, this.photo));
