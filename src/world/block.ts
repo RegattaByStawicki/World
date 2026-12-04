@@ -850,7 +850,7 @@ export class Block {
   private gn = 0;
   private chunks: { mesh: THREE.Mesh | null; far: THREE.Mesh | null; cx: number; cz: number; i: number; j: number; mat: THREE.MeshStandardMaterial | null; lo: THREE.Texture | null; hi: THREE.Texture | null; hiLoading: boolean; tPhoto: { value: THREE.Texture | null } }[] = [];
   private aniso = 8; private url = (f: string) => f; private photo = false;
-private gtaShore: number[][][] | null = null; private gtaCurbs: number[][][] = []; private gtaCls: ((x: number, z: number) => number) | null = null;
+private gtaZone: number[] | null = null; private gtaShore: number[][][] | null = null; private gtaCurbs: number[][][] = []; private gtaCls: ((x: number, z: number) => number) | null = null;
   private mat!: THREE.MeshStandardMaterial;
   private ids: Uint8Array | null = null; private tintPx: Uint8ClampedArray | null = null;
   private grass: THREE.InstancedMesh | null = null; private grassAt = new THREE.Vector2(1e9, 1e9);
@@ -897,11 +897,10 @@ private gtaShore: number[][][] | null = null; private gtaCurbs: number[][][] = [
     if (gj) {
       const [zx0, zx1, zz0, zz1] = gj.zone, inZ = (x: number, z: number) => x >= zx0 && x <= zx1 && z >= zz0 && z <= zz1;
       const M = this.meta;
-      M.buildings = M.buildings.filter((b) => !inZ(b.c[0], b.c[1]));
-      if (M.cars) M.cars = M.cars.filter((c) => !inZ(c[0], c[1]));
-      if (M.boats) M.boats = M.boats.filter((c) => !inZ(c[0], c[1]));
+      // budynki zostają — w strefie dachy bez zdjęcia (czysty kolor + faktura), jak w grze
+      for (const b of M.buildings) if (inZ(b.c[0], b.c[1])) delete (b as { atl?: unknown }).atl;
       M.quays = M.quays.filter((q) => !q.some((p) => inZ(p[0], p[1])));
-      this.gtaShore = gj.shore; this.gtaCurbs = gj.curbs ?? [];
+      this.gtaZone = gj.zone; this.gtaShore = gj.shore; this.gtaCurbs = gj.curbs ?? [];
       const tG = await ld('gta.png'); tG.flipY = false; tG.magFilter = tG.minFilter = THREE.NearestFilter; tG.generateMipmaps = false; tG.colorSpace = THREE.NoColorSpace; tG.needsUpdate = true;
       const imgs = await Promise.all(gj.layers.map((n) => new Promise<HTMLImageElement>((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = rej; im.src = url(`../../tex/gta_${n}.jpg`); })));
       const TS = 1024, cv = document.createElement('canvas'); cv.width = cv.height = TS; const cx = cv.getContext('2d', { willReadFrequently: true })!;
@@ -1060,7 +1059,8 @@ private gtaShore: number[][][] | null = null; private gtaCurbs: number[][][] = [
       if (this.photo) {
         // zdjęcie 0.125 m do ~260 m od kamery, dalej 0.5 m
         const hiNear = d < 170 + cam.y * 0.8;
-        if (hiNear && !ch.hi && !ch.hiLoading) {
+        const z = this.gtaZone, inGta = !!z && ch.cx - 64 >= z[0] && ch.cx + 64 <= z[1] && ch.cz - 64 >= z[2] && ch.cz + 64 <= z[3];
+        if (hiNear && !inGta && !ch.hi && !ch.hiLoading) {
           ch.hiLoading = true;
           new THREE.TextureLoader().load(this.url(`hi/${ch.i}_${ch.j}.jpg`), (t) => { t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = this.aniso; t.flipY = false; t.needsUpdate = true; ch.hi = t; ch.hiLoading = false; }, undefined, () => { ch.hiLoading = false; });
         }

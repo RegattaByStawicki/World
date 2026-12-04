@@ -7,7 +7,7 @@ import numpy as np
 from PIL import Image
 from scipy import ndimage as nd
 
-ZONE = (-256, 128, -150, 128)        # x0, x1, z0, z1 (m)
+ZONE = None  # cały blok (x0, x1, z0, z1 z meta.bounds); można zawęzić np. (-256, 128, -150, 128)
 N = 1024
 rng = np.random.default_rng(7)
 
@@ -108,7 +108,7 @@ def zone(name):
     mat = np.array(Image.open(d + 'mat.png'))
     assert gs == 1
     H = np.frombuffer(zlib.decompress(open(d + 'ground.bin', 'rb').read()), np.int16).reshape(gn, gn) / 100
-    X0, X1, Z0, Z1 = ZONE
+    X0, X1, Z0, Z1 = ZONE or (meta['bounds'][0], meta['bounds'][2], meta['bounds'][1], meta['bounds'][3])
     r0, r1, c0, c1 = int((Z0 - z0) / S), int((Z1 - z0) / S), int((X0 - x0) / S), int((X1 - x0) / S)
     m = np.vectorize(REMAP.get)(mat[r0:r1, c0:c1]).astype(np.uint8)
     # woda z wysokości (pewniejsza niż klasa)
@@ -146,7 +146,9 @@ def zone(name):
     for r in osm['roads']:
         pts = r.get('pts') or r.get('line') or []
         if not any(X0 - 20 < p[0] < X1 + 20 and Z0 - 20 < p[1] < Z1 + 20 for p in pts): continue
-        w, c = {'service': (5.0, 1), 'footway': (2.2, 2), 'path': (1.8, 2), 'residential': (6.0, 1), 'tertiary': (7.0, 1)}.get(r['kind'], (0, 0))
+        if r.get('bridge'): continue
+        w, c = {'service': (5.0, 1), 'footway': (2.2, 2), 'pedestrian': (4.0, 2), 'cycleway': (2.5, 1), 'path': (1.8, 2), 'track': (3.0, 5), 'living_street': (5.0, 2),
+                'residential': (6.5, 1), 'unclassified': (6.0, 1), 'tertiary': (8.0, 1), 'secondary': (10.0, 1), 'primary': (12.0, 1), 'trunk': (14.0, 1)}.get(r['kind'], (0, 0))
         if not w: continue
         dr.line([((p[0] - X0) / S, (p[1] - Z0) / S) for p in pts], fill=c, width=int(w / S), joint='curve')
     best = np.array(im)
@@ -154,6 +156,7 @@ def zone(name):
     dw = nd.distance_transform_edt(~water) * S
     paved = nd.binary_dilation(best == 1, iterations=4) | (best == 2)
     best[(dw < 6) & paved & land] = 2
+    best[(best == 4) & (dw > 25)] = 0   # piasek tylko przy wodzie (dalej to suche łąki źle sklasyfikowane)
     best[water] = 255
     Image.fromarray(best).save(d + 'gta.png')
     # linia brzegu: kontur wody (H=0.15) jako łamane, uproszczone
@@ -179,7 +182,7 @@ def zone(name):
                 if len(cur) > 3: curbs.append(cur)
                 cur = []
         if len(cur) > 3: curbs.append(cur)
-    json.dump({'zone': ZONE, 'step': S, 'shore': shore, 'curbs': curbs,
+    json.dump({'zone': [X0, X1, Z0, Z1], 'step': S, 'shore': shore, 'curbs': curbs,
                'layers': ['trawa', 'asfalt', 'kostka', 'beton', 'piasek', 'ziemia'], 'tile': [6, 4, 2, 4, 4, 4]},
               open(d + 'gta.json', 'w'))
     print('strefa', m.shape, 'brzeg', [len(s) for s in shore], 'klasy', np.unique(best, return_counts=True))
