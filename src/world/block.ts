@@ -980,6 +980,9 @@ function buildLandStuff(meta: BlockMeta, heightAt: (x: number, z: number) => num
   return g;
 }
 
+/** Tekstury materiałów GTA — jedna tablica dla wszystkich bloków. */
+let gtaLayers: Promise<THREE.DataArrayTexture> | null = null;
+
 // ===================== blok =====================
 export class Block {
   group = new THREE.Group();
@@ -1121,7 +1124,14 @@ export class Block {
       for (const b of M.buildings) if (inZ(b.c[0], b.c[1])) delete (b as { atl?: unknown }).atl;
       M.quays = M.quays.filter((q) => !q.some((p) => inZ(p[0], p[1])));
       this.gtaZone = gj.zone; this.gtaShore = gj.shore; this.gtaCurbs = gj.curbs ?? [];
-      const tG = await ld('gta.png'); tG.flipY = false; tG.magFilter = tG.minFilter = THREE.NearestFilter; tG.generateMipmaps = false; tG.colorSpace = THREE.NoColorSpace; tG.needsUpdate = true;
+      // mapa klas strefy: tylko kanał R (oszczędność pamięci: 1 bajt/piksel)
+      const gimg0 = await new Promise<HTMLImageElement>((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = rej; im.src = url('gta.png'); });
+      const GW = gimg0.width, GH = gimg0.height, gd = new Uint8Array(GW * GH);
+      { const c2 = document.createElement('canvas'); c2.width = GW; c2.height = GH; const x2 = c2.getContext('2d', { willReadFrequently: true })!; x2.drawImage(gimg0, 0, 0);
+        const rgba = x2.getImageData(0, 0, GW, GH).data; for (let i = 0; i < gd.length; i++) gd[i] = rgba[i * 4]; c2.width = c2.height = 1; }
+      const tG = new THREE.DataTexture(gd, GW, GH, THREE.RedFormat, THREE.UnsignedByteType);
+      tG.magFilter = tG.minFilter = THREE.NearestFilter; tG.generateMipmaps = false; tG.colorSpace = THREE.NoColorSpace; tG.needsUpdate = true;
+      const tL = await (gtaLayers ??= (async () => {
       const imgs = await Promise.all(gj.layers.map((n) => new Promise<HTMLImageElement>((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = rej; im.src = url(`../../tex/gta_${n}.jpg`); })));
       const TS = 1024, cv = document.createElement('canvas'); cv.width = cv.height = TS; const cx = cv.getContext('2d', { willReadFrequently: true })!;
       const data = new Uint8Array(TS * TS * 4 * imgs.length);
@@ -1129,12 +1139,22 @@ export class Block {
       const tL = new THREE.DataArrayTexture(data, TS, TS, imgs.length);
       tL.wrapS = tL.wrapT = THREE.RepeatWrapping; tL.minFilter = THREE.LinearMipmapLinearFilter; tL.magFilter = THREE.LinearFilter;
       tL.generateMipmaps = true; tL.colorSpace = THREE.SRGBColorSpace; tL.anisotropy = aniso; tL.needsUpdate = true;
-      const gimg = tG.image as HTMLImageElement;
-      gtaU = { tG: { value: tG }, tL: { value: tL }, uZ: { value: new THREE.Vector4(zx0, zz0, zx1, zz1) }, uGs: { value: gj.step }, uGn: { value: new THREE.Vector2(gimg.width, gimg.height) } };
-      // klasy do decyzji o nabrzeżu
-      const c2 = document.createElement('canvas'); c2.width = gimg.width; c2.height = gimg.height; const x2 = c2.getContext('2d')!; x2.drawImage(gimg, 0, 0);
-      const gd = x2.getImageData(0, 0, gimg.width, gimg.height).data;
-      this.gtaCls = (x: number, z: number) => { const i = Math.floor((x - zx0) / gj.step), j = Math.floor((z - zz0) / gj.step); if (i < 0 || j < 0 || i >= gimg.width || j >= gimg.height) return 255; return gd[(j * gimg.width + i) * 4]; };
+      return tL;
+      })());
+      gtaU = { tG: { value: tG }, tL: { value: tL }, uZ: { value: new THREE.Vector4(zx0, zz0, zx1, zz1) }, uGs: { value: gj.step }, uGn: { value: new THREE.Vector2(GW, GH) } };
+      this.gtaCls = (x: number, z: number) => { const i = Math.floor((x - zx0) / gj.step), j = Math.floor((z - zz0) / gj.step); if (i < 0 || j < 0 || i >= GW || j >= GH) return 255; return gd[j * GW + i]; };
+      // strefa na cały blok: bez zdjęć gruntu (mniej pamięci), materiały GTA na gruncie proceduralnym
+      const [bx0, bz0, bx1, bz1] = this.meta.bounds;
+      if (zx0 <= bx0 && zx1 >= bx1 && zz0 <= bz0 && zz1 >= bz1) {
+        this.photo = false;
+        const gU = gtaU;
+        this.mat.onBeforeCompile = (sh) => {
+          Object.assign(sh.uniforms, u, gU);
+          sh.vertexShader = 'varying vec3 vGW;\n' + sh.vertexShader.replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\n vGW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+          sh.fragmentShader = GROUND_F + GTA_F + sh.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n' + GROUND_C + '{ vec3 gPh = diffuseColor.rgb;\n' + GTA_C.replace('diffuseColor.rgb = gPh * 0.8;', 'diffuseColor.rgb = gPh * 0.95;') + '}');
+        };
+        this.mat.customProgramCacheKey = () => 'blok-grunt-gta';
+      }
     }
     if (this.photo) {
       // zdjęcie gruntu: wszystkie fragmenty w niskiej rozdzielczości od razu (0.5 m), wysoka (0.125 m) przy kamerze
@@ -1155,7 +1175,7 @@ export class Block {
       }));
     }
     let roofTex: THREE.Texture | null = null;
-    if (this.meta.photo) { roofTex = await ld('roofs.jpg'); roofTex.colorSpace = THREE.SRGBColorSpace; roofTex.flipY = false; roofTex.anisotropy = aniso; roofTex.needsUpdate = true; }
+    if (this.meta.photo && this.photo) { roofTex = await ld('roofs.jpg'); roofTex.colorSpace = THREE.SRGBColorSpace; roofTex.flipY = false; roofTex.anisotropy = aniso; roofTex.needsUpdate = true; }
     this.group.add(buildBuildings(this.meta.buildings, env, roofTex));
     this.group.add(buildSigns(this.meta.buildings, (x, z) => this.heightAt(x, z) ?? 0));
     this.group.add(buildWallSigns(this.meta.buildings));

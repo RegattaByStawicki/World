@@ -9,7 +9,7 @@ function lazyBlocks() {
   for (const [B, st] of blockState) {
     const [x0, z0, x1, z1] = st.bounds;
     const d = Math.hypot(Math.max(x0 - p.x, 0, p.x - x1), Math.max(z0 - p.z, 0, p.z - z1));
-    if (st.st === 'idle' && d < 1600) {
+    if (st.st === 'idle' && d < 1600 && ![...blockState.values()].some((o) => o.st === 'loading')) {   // po jednym naraz
       st.st = 'loading';
       B.load(scene.environment, renderer.capabilities.getMaxAnisotropy()).then(() => {
         scene.add(B.group); st.st = 'shown'; t3d?.setHole(st.bounds, true); console.info('kwadrat', B.meta.name);
