@@ -55,5 +55,14 @@ export async function createWorldMap(opts: { aniso?: number; onProgress?: (f: nu
     for (const b of blocks) if (b.st === 'shown') b.B.update(cam.position);
     reeds.update(p, p.y);
   }
+  // samoczynna aktualizacja: niewidoczna siatka dostaje kamerę gry przy każdym renderze
+  const tick = new THREE.Mesh(new THREE.PlaneGeometry(0.01, 0.01), new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }));
+  tick.frustumCulled = false; tick.renderOrder = -1e6;
+  const v = new THREE.Vector3(); let last = performance.now();
+  tick.onBeforeRender = (_r, _s, camera) => {
+    const now = performance.now(), dt = Math.min(0.1, (now - last) / 1000); if (now - last < 1) return; last = now;
+    group.worldToLocal(camera.getWorldPosition(v)); update(v, dt);
+  };
+  group.add(tick);
   return { group, heightAt, update, isWater: (x: number, z: number) => heightAt(x, z) < -0.6 };
 }
