@@ -8,6 +8,11 @@ import { dataUrl } from '../core/loader';
 
 /** Sama mapa World (teren 3D, bloki GTA, trzciny, mosty, statki) do osadzenia w innej grze (beta REGATTY).
  *  Układ: metry, x = wschód, z = południe, woda y = 0. Gra wywołuje update(pozycja kamery w układzie mapy, dt). */
+// zgodność ze starszym three.js w grze-gospodarzu (renderer czyta attribute._updateRange)
+for (const C of [THREE.BufferAttribute, THREE.InterleavedBuffer] as unknown as { prototype: Record<string, unknown> }[]) {
+  for (const k of ['updateRange', '_updateRange']) if (!(k in C.prototype)) Object.defineProperty(C.prototype, k, { get() { return (this.__ur ??= { offset: 0, count: -1 }); }, configurable: true });
+}
+
 export async function createWorldMap(opts: { aniso?: number; onProgress?: (f: number) => void } = {}) {
   const group = new THREE.Group(); group.name = 'worldMap';
   const host = group as unknown as THREE.Scene;
