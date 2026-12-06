@@ -38,9 +38,9 @@ jobs:
           python3 scripts/prep_showcase.py --refetch
 
       - run: npm run build
-      - run: npx vite build -c vite.lib.config.ts   # biblioteka mapy dla bety REGATTY
         env:
           BASE_PATH: /World/
+      - run: npx vite build -c vite.lib.config.ts   # biblioteka mapy dla bety REGATTY
 
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
