@@ -31,6 +31,8 @@ const TREE_MAT = {
 };           // dzielimy węzeł, gdy kamera jest bliżej niż SPLIT × bok kafelka
 const MAX_LOADS = 6;
 
+/** Opcje osadzenia (beta REGATTY): seabed = płaskie dno zamiast płycizn z danych (np. -20). */
+export const MAP_OPT: { seabed: number | null } = { seabed: null };
 function decodeHeights(buf: ArrayBuffer, n: number): Float32Array {
   const d = new Int16Array(buf, 0, n * n);
   const out = new Float32Array(n * n);
@@ -38,6 +40,7 @@ function decodeHeights(buf: ArrayBuffer, n: number): Float32Array {
     let acc = 0;
     for (let c = 0; c < n; c++) { acc += d[r * n + c]; out[r * n + c] = acc / 100; }
   }
+  if (MAP_OPT.seabed != null) for (let i = 0; i < out.length; i++) if (out[i] < -0.35) out[i] = MAP_OPT.seabed;
   return out;
 }
 async function inflate(buf: ArrayBuffer): Promise<ArrayBuffer> {

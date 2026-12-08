@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { Terrain3D } from '../world/terrain3d';
+import { Terrain3D, MAP_OPT } from '../world/terrain3d';
 import { Block } from '../world/block';
 import { Reeds } from '../world/reeds';
 import { buildBridges3D } from '../world/bridges3d';
@@ -13,7 +13,8 @@ for (const C of [THREE.BufferAttribute, THREE.InterleavedBuffer] as unknown as {
   for (const k of ['updateRange', '_updateRange']) if (!(k in C.prototype)) Object.defineProperty(C.prototype, k, { get() { return (this.__ur ??= { offset: 0, count: -1 }); }, configurable: true });
 }
 
-export async function createWorldMap(opts: { aniso?: number; onProgress?: (f: number) => void } = {}) {
+export async function createWorldMap(opts: { aniso?: number; seabed?: number | null; onProgress?: (f: number) => void } = {}) {
+  MAP_OPT.seabed = opts.seabed === undefined ? -20 : opts.seabed;   // domyślnie głęboko wszędzie (bez płycizn)
   const group = new THREE.Group(); group.name = 'worldMap';
   const host = group as unknown as THREE.Scene;
   const aniso = opts.aniso ?? 8;
