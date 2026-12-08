@@ -1128,7 +1128,7 @@ export class Block {
     this.meta = await (await fetch(url('meta.json'))).json();
     const gb = new Int16Array(await inflateBuf(await (await fetch(url('ground.bin'))).arrayBuffer()));
     this.gn = this.meta.gn; this.H = new Float32Array(gb.length); for (let i = 0; i < gb.length; i++) this.H[i] = gb[i] / 100;
-    if (MAP_OPT.seabed != null) for (let i = 0; i < this.H.length; i++) if (this.H[i] < -0.35) this.H[i] = MAP_OPT.seabed;
+    if (MAP_OPT.seabed != null) for (let i = 0; i < this.H.length; i++) if (this.H[i] < MAP_OPT.cut) this.H[i] = MAP_OPT.seabed;
     const ld = (f: string) => new Promise<THREE.Texture>((res, rej) => new THREE.TextureLoader().load(url(f), res, undefined, rej));
     const [tMat, tTint] = await Promise.all([ld('mat.png'), ld('tint.jpg')]);
     tMat.flipY = false; tTint.flipY = false; tMat.needsUpdate = true; tTint.needsUpdate = true; tMat.magFilter = THREE.NearestFilter; tMat.minFilter = THREE.NearestFilter; tMat.generateMipmaps = false; tMat.colorSpace = THREE.NoColorSpace;
