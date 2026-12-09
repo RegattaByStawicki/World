@@ -46,6 +46,7 @@ import { buildHarborCranes } from './objects/cranes';
 import { buildWaly, replacedByManualBridge } from './scenes/waly';
 import { Sailing } from './sail/sailing';
 import { Walker } from './sail/walker';
+import { Ghost } from './sail/ghost';
 import { Terrain3D, punchCovered } from './world/terrain3d';
 import { buildBridges3D } from './world/bridges3d';
 import { Pipeline } from './render/pipeline';
@@ -131,6 +132,7 @@ let reeds: Reeds | null = null;
 let sail: Sailing | null = null;
 let t3d: Terrain3D | null = null;
 let walker: Walker | null = null;
+let ghost: Ghost | null = null;
 let heroes: Heroes | null = null;
 const blocks: Block[] = [];
 (window as any).__blocks = blocks;
@@ -382,6 +384,20 @@ function setupModes() {
   const bWalk = mk('btn-walk', '🚶 Spacer', 'Zejdź postacią na ląd');
   const bMove = mk('btn-move', '📍 Przenieś', 'Kliknij na mapie: przenieś jacht (woda) albo postać (ląd)');
   const bSail = $('btn-sail');
+  if (!matchMedia('(pointer: coarse)').matches) {   // tryb ducha: tylko komputer
+    ghost = new Ghost(camera, controls, renderer.domElement, (x, z) => Math.max(0, heightAt(x, z)), toast);
+    (window as any).__world.ghost = ghost;
+    const bGhost = mk('btn-ghost', '👻 Duch', 'Swobodny lot nad mapą (H)');
+    const toggleGhost = () => {
+      flight = null;
+      if (ghost!.active) { ghost!.exit(); bGhost.classList.remove('on'); return; }
+      if (sail?.active) sail.exit(true);
+      if (walker?.active) walker.exit();
+      ghost!.enter(); bGhost.classList.add('on'); refresh();
+    };
+    bGhost.onclick = toggleGhost;
+    addEventListener('keydown', (e) => { if ((e.key === 'h' || e.key === 'H') && !(e.target instanceof HTMLInputElement)) toggleGhost(); });
+  }
   const refresh = () => {
     const s = !!sail?.active, w = !!walker?.active;
     bSail.textContent = s ? 'Wyjdź' : w ? '⛵ Na jacht' : '⛵ Płyń';
@@ -400,11 +416,11 @@ function setupModes() {
     }
     refresh();
   };
-  bSail.onclick = () => { flight = null; if (sail?.active) sail.exit(); else boardBoat(); refresh(); };
+  bSail.onclick = () => { flight = null; ghost?.exit(); document.getElementById('btn-ghost')?.classList.remove('on'); if (sail?.active) sail.exit(); else boardBoat(); refresh(); };
   sail!.onEnterKey = () => bSail.click();
   bEng.onclick = () => { sail?.setEngine(!sail.engine); };
   bWalk.onclick = () => {
-    flight = null;
+    flight = null; ghost?.exit(); document.getElementById('btn-ghost')?.classList.remove('on');
     if (walker!.active) { walker!.exit(); refresh(); return; }
     let from = { x: controls.target.x, z: controls.target.z };
     if (sail?.active) { from = sail.pos; }
@@ -467,6 +483,7 @@ function frame() {
   }
   sail?.update(dt, uTime.value);
   walker?.update(dt);
+  ghost?.update(dt);
   controls.update();
   // kamera nie wchodzi pod wodę/teren
   const g = Math.max(0, heightAt(camera.position.x, camera.position.z));
