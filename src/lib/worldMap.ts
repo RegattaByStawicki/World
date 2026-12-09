@@ -14,7 +14,7 @@ for (const C of [THREE.BufferAttribute, THREE.InterleavedBuffer] as unknown as {
 }
 
 export async function createWorldMap(opts: { aniso?: number; seabed?: number | null; onProgress?: (f: number) => void } = {}) {
-  MAP_OPT.seabed = opts.seabed === undefined ? -20 : opts.seabed;   // domyślnie głęboko wszędzie (bez płycizn)
+  MAP_OPT.seabed = opts.seabed === undefined ? -1.2 : opts.seabed;   // płaskie dno tuż pod wodą: bez dołów i ścian (-20 m robiło pionowe klify na łąkach)
   MAP_OPT.cut = 0.3;   // fale gry-gospodarza sięgają ~±0,8 m: wszystko niżej niż 0,3 m nad wodą to dno
   const group = new THREE.Group(); group.name = 'worldMap';
   const host = group as unknown as THREE.Scene;
