@@ -3,6 +3,8 @@ import * as THREE from 'three';
 // Woda: proceduralne fale (suma kierunkowych fal + drobna zmarszczka), fresnel z kolorem nieba,
 // odblask słońca, mgła zgodna ze sceną. Bez drugiego renderu odbić — lekkie także na telefonie.
 
+const WAKE_N = 12;
+
 export function buildWater(sunDir: THREE.Vector3, fog: THREE.FogExp2) {
   const uniforms = {
     uTime: { value: 0 },
@@ -14,7 +16,10 @@ export function buildWater(sunDir: THREE.Vector3, fog: THREE.FogExp2) {
     uSkyZenith: { value: new THREE.Color(0x5d8fbf) },
     uFogColor: { value: fog.color },
     uFogDensity: { value: fog.density },
-    uWind: { value: new THREE.Vector2(0.8, 0.6).normalize() },
+    uWind: { value: new THREE.Vector2(-0.82, -0.57).normalize() },     // skąd wieje (x, z): fale biegną z wiatrem
+    uChop: { value: 1 },                                                 // sfalowanie zależne od siły wiatru
+    // kilwater jachtu gracza: punkty (x, z, siła), najnowszy pierwszy; uWakeBox = środek i promień obszaru
+    uWake: { value: Array.from({ length: WAKE_N }, () => new THREE.Vector3()) }, uWakeCount: { value: 0 }, uWakeBox: { value: new THREE.Vector3() },
     // odbicia w przestrzeni ekranu i prześwit dna (potok renderowania podaje kolor i głębię sceny)
     tScene: { value: null as THREE.Texture | null }, tDepth: { value: null as THREE.Texture | null },
     uRes: { value: new THREE.Vector2(1, 1) }, uNear: { value: 0.3 }, uFar: { value: 16000 },
@@ -35,6 +40,7 @@ export function buildWater(sunDir: THREE.Vector3, fog: THREE.FogExp2) {
       uniform vec3 uSkyHorizon; uniform vec3 uSkyZenith; uniform vec3 uFogColor; uniform float uFogDensity; uniform vec2 uWind;
       uniform sampler2D tScene; uniform sampler2D tDepth; uniform vec2 uRes; uniform float uNear; uniform float uFar;
       uniform mat4 uProj; uniform mat4 uView; uniform float uSSR; uniform float uHasDepth;
+      uniform float uChop; uniform vec3 uWake[${WAKE_N}]; uniform int uWakeCount; uniform vec3 uWakeBox;
       varying vec3 vWorld; varying float vDist;
       float linDepth(vec2 uv) {
         float d = texture2D(tDepth, uv).x * 2.0 - 1.0;
@@ -74,7 +80,7 @@ export function buildWater(sunDir: THREE.Vector3, fog: THREE.FogExp2) {
           pp = rot * pp; amp *= 0.62; freq *= 2.07;
         }
         g += wave(p, uWind, 0.35, 0.05, 1.4) * clamp(1.0 - vDist / 600.0, 0.0, 1.0);
-        g *= 1.1;
+        g *= 1.1 * uChop;
         vec3 N = normalize(vec3(-g.x, 1.0, -g.y));
         vec3 V = normalize(cameraPosition - vWorld);
         float fres = 0.02 + 0.98 * pow(1.0 - max(dot(N, V), 0.0), 5.0);
@@ -116,6 +122,22 @@ export function buildWater(sunDir: THREE.Vector3, fog: THREE.FogExp2) {
         vec3 H = normalize(uSun + V);
         float spec = pow(max(dot(N, H), 0.0), 380.0) * 6.0 + pow(max(dot(N, H), 0.0), 60.0) * 0.25;
         col += uSunColor * spec;
+        // kilwater: spieniony pas za rufa, poszerza sie i zanika z wiekiem
+        if (uWakeCount > 1 && distance(p, uWakeBox.xy) < uWakeBox.z) {
+          float foam = 0.0, along = 0.0;
+          for (int i = 0; i < ${WAKE_N - 1}; i++) {
+            if (i + 1 >= uWakeCount) break;
+            vec2 a = uWake[i].xy, ab = uWake[i + 1].xy - a; float len = length(ab);
+            float t = clamp(dot(p - a, ab) / max(len * len, 1e-4), 0.0, 1.0);
+            float d = distance(p, a + ab * t), age = along + len * t, s = mix(uWake[i].z, uWake[i + 1].z, t);
+            float w = 0.9 + age * 0.085;
+            float core = 1.0 - smoothstep(w * 0.35, w, d), edge = smoothstep(w * 0.5, w, d) * (1.0 - smoothstep(w, w * 1.5, d));
+            foam = max(foam, s * (core * exp(-age * 0.045) + edge * 0.6 * exp(-age * 0.025)));
+            along += len;
+          }
+          float br = noise(p * 3.1 + uTime * 0.25) * 0.5 + noise(p * 8.3 - uTime * 0.4) * 0.5;
+          col = mix(col, vec3(0.78, 0.84, 0.85) * (0.45 + 0.55 * diff), clamp(foam * (0.18 + 0.75 * smoothstep(0.35, 0.75, br)), 0.0, 0.7));
+        }
         float fogF = 1.0 - exp(-uFogDensity * uFogDensity * vDist * vDist);
         col = mix(col, uFogColor, fogF);
         gl_FragColor = vec4(col, 1.0);
@@ -127,5 +149,17 @@ export function buildWater(sunDir: THREE.Vector3, fog: THREE.FogExp2) {
   geo.rotateX(-Math.PI / 2);
   const mesh = new THREE.Mesh(geo, mat);
   mesh.renderOrder = -1;
-  return { mesh, uniforms };
+  /** Kierunek i siła fal wg wiatru (stopnie, skąd wieje; węzły). */
+  const setWind = (from: number, tws: number) => {
+    const a = from * Math.PI / 180; uniforms.uWind.value.set(Math.sin(a), -Math.cos(a)); uniforms.uChop.value = Math.min(1.7, 0.35 + tws / 18);
+  };
+  /** Kilwater (Sailing.wake): x, z, siła. */
+  const setWake = (w: THREE.Vector3[]) => {
+    const n = uniforms.uWakeCount.value = Math.min(WAKE_N, w.length); if (!n) return;
+    for (let i = 0; i < n; i++) uniforms.uWake.value[i].copy(w[i]);
+    const a = w[0], b = w[n - 1]; let r = 0; const cx = (a.x + b.x) / 2, cz = (a.y + b.y) / 2;
+    for (let i = 0; i < n; i++) r = Math.max(r, Math.hypot(w[i].x - cx, w[i].y - cz));
+    uniforms.uWakeBox.value.set(cx, cz, r + 8);
+  };
+  return { mesh, uniforms, setWind, setWake };
 }

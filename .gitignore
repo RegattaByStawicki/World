@@ -3,3 +3,4 @@ dist
 .cache
 *.local
 __pycache__
+dist-pack/

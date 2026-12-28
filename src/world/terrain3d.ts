@@ -7,7 +7,7 @@ import { deciduous, conifer } from './trees';
 // wokół kamery. Strome ściany (budynki) dostają w shaderze elewację z oknami zamiast rozciągniętego dachu z ortofoto.
 // Dane: scripts/prep3d.py → public/data/t3d/.
 
-interface Index { tile: number; n: number; levels: number; minLevel?: number; waterLevel: number; tiles: Record<string, [number, number][]>; water: [number, number][]; anchors: any }
+interface Index { tile: number; n: number; levels: number; minLevel?: number; waterLevel: number; tiles: Record<string, [number, number][]>; water: [number, number][]; anchors: any; coarse?: string[] }
 interface Node {
   l: number; i: number; j: number; key: string;
   state: 'idle' | 'loading' | 'ready' | 'failed';
@@ -110,6 +110,7 @@ export class Terrain3D {
   holes: [number, number, number, number][] = [];
   private inHole(x: number, z: number) { for (const h of this.holes) if (x > h[0] && x < h[2] && z > h[1] && z < h[3]) return true; return false; }
   private water0 = new Set<string>();
+  private coarse = new Set<string>();      // kafelki bez dzieci w tej wersji danych (paczka): zostają na swoim poziomie
   private loads = 0;
   private last = 0;
 
@@ -122,6 +123,7 @@ export class Terrain3D {
     this.minL = this.index.minLevel ?? 0;
     for (let l = this.minL; l < this.index.levels; l++) this.data.set(l, new Set((this.index.tiles[l] ?? []).map(([i, j]) => `${i}_${j}`)));
     for (const [i, j] of this.index.water) this.water0.add(`${i}_${j}`);
+    this.coarse = new Set(this.index.coarse ?? []);
     // najgrubsze poziomy wczytujemy od razu: zawsze jest co narysować i skąd wziąć wysokość
     const pre: Node[] = [];
     for (const l of [this.index.levels - 1, this.index.levels - 2]) for (const k of this.data.get(l)!) { const [i, j] = k.split('_').map(Number); pre.push(this.node(l, i, j)); }
@@ -169,7 +171,7 @@ export class Terrain3D {
 
   private children(n: Node) {
     const out: Node[] = [];
-    if (n.l <= this.minL) return out;
+    if (n.l <= this.minL || this.coarse.has(n.key)) return out;
     const d = this.data.get(n.l - 1)!;
     for (const [a, b] of [[0, 0], [1, 0], [0, 1], [1, 1]]) {
       const i = n.i * 2 + a, j = n.j * 2 + b;
@@ -271,7 +273,8 @@ export class Terrain3D {
       tex.needsUpdate = true;
       n.heights = H;
       n.mesh = this.buildMesh(n, H, C, tex);
-      if (traw.byteLength >= 10) n.mesh.add(...this.buildTrees(n, H, new Uint8Array(traw)));
+      const trees = traw.byteLength >= 10 ? this.buildTrees(n, H, new Uint8Array(traw)) : [];
+      if (trees.length) n.mesh.add(...trees);
       this.group.add(n.mesh);
       n.state = 'ready';
     } catch (e) {

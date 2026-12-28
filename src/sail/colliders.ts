@@ -35,7 +35,10 @@ export function hitObstacle(x: number, z: number, r: number): { nx: number; nz: 
     const t = Math.max(0, Math.min(1, ((x - s.a[0]) * dx + (z - s.a[1]) * dz) / L2));
     const px = s.a[0] + dx * t, pz = s.a[1] + dz * t;
     const d = Math.hypot(x - px, z - pz), lim = s.width / 2 + r;
-    if (d < lim && (!best || lim - d > best.depth)) best = { nx: (x - px) / (d || 1), nz: (z - pz) / (d || 1), depth: lim - d };
+    if (d < lim && (!best || lim - d > best.depth)) {
+      const l = Math.sqrt(L2);   // punkt dokładnie na osi pomostu: wypchnij prostopadle (bez zerowej normalnej)
+      best = d > 1e-4 ? { nx: (x - px) / d, nz: (z - pz) / d, depth: lim - d } : { nx: -dz / l, nz: dx / l, depth: lim };
+    }
   }
   for (const list of boxes.values()) for (const b of list) {
     const rx = x - b.cx, rz = z - b.cz;

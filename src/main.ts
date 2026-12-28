@@ -45,6 +45,8 @@ import { Reeds } from './world/reeds';
 import { buildHarborCranes } from './objects/cranes';
 import { buildWaly, replacedByManualBridge } from './scenes/waly';
 import { Sailing } from './sail/sailing';
+import { showStart } from './sail/start';
+import { AutoQuality } from './render/quality';
 import { Walker } from './sail/walker';
 import { Ghost } from './sail/ghost';
 import { Terrain3D, punchCovered } from './world/terrain3d';
@@ -113,6 +115,7 @@ pipeline.enabled = !QUALITY.mobile && !/[?&]lite/.test(location.search);
 if (!pipeline.enabled) water.uniforms.uSSR.value = 0;
 addEventListener('keydown', (e) => { if ((e.key === 'g' || e.key === 'G') && !(e.target instanceof HTMLInputElement)) { pipeline.enabled = !pipeline.enabled; water.uniforms.uSSR.value = pipeline.enabled ? 1 : 0; } });
 (window as any).__pipeline = pipeline;
+const quality = new AutoQuality(renderer, pipeline, (on) => { pipeline.enabled = on; water.uniforms.uSSR.value = on ? 1 : 0; }, () => fit(), (t) => sail?.say(t));
 
 function envFromSky() {
   const pm = new THREE.PMREMGenerator(renderer);
@@ -318,12 +321,14 @@ async function boot() {
   $('hud').hidden = false;
   setTimeout(() => ($('hint').style.opacity = '0'), 9000);
   setupPorts();
-  sail = new Sailing(scene, camera, controls, (x, z) => heightAt(x, z), (on) => { flight = null; $('ports').hidden = true; void on; });
+  sail = new Sailing(scene, camera, controls, (x, z) => heightAt(x, z), () => { flight = null; $('ports').hidden = true; });
   (window as any).__world.sail = sail; (window as any).__world.t3d = t3d;
   setupModes();
   const hp2 = new URLSearchParams(location.hash.slice(1)).get('port') ?? location.hash.slice(1);
   const start = PORTS.find((p) => p.id === hp2);
   if (start) { flyTo(start); if (flight) flight.dur = 1; }
+  else showStart(sail, () => $('btn-sail').click());
+  quality.buttons($('set-gfx'));
 }
 
 // ---------- szybka podróż między portami ----------
@@ -407,11 +412,13 @@ function setupModes() {
   };
   const boardBoat = () => {
     if (!sail) return;
+    const walking = !!walker?.active;
     walker?.exit();
     if (sail.parked) sail.enter({ x: sail.pos.x, z: sail.pos.z });
     else {
-      // brak zaparkowanego jachtu: najbliższa woda przy postaci albo start przy Centrum
-      const p = walker ? nearest(walker.x, walker.z, (x, z) => heightAt(x, z) < -0.8, 400) : null;
+      // brak zaparkowanego jachtu: najbliższa woda przy postaci albo oglądanym miejscu, a przy Centrum — otwarta woda
+      const from = walking ? { x: walker!.x, z: walker!.z } : { x: controls.target.x, z: controls.target.z };
+      const p = walking || Math.hypot(from.x, from.z) > 700 ? nearest(from.x, from.z, (x, z) => heightAt(x, z) < -0.8, 400) : null;
       sail.enter(p ?? undefined);
     }
     refresh();
@@ -484,7 +491,9 @@ function frame() {
   sail?.update(dt, uTime.value);
   walker?.update(dt);
   ghost?.update(dt);
-  controls.update();
+  if (sail?.active) { water.setWind(sail.wind.from, sail.wind.tws); }
+  water.setWake(sail?.wake ?? []);
+  if (!sail?.ownsCamera) controls.update();
   // kamera nie wchodzi pod wodę/teren
   const g = Math.max(0, heightAt(camera.position.x, camera.position.z));
   if (camera.position.y < g + 1.6) camera.position.y = g + 1.6;
@@ -511,6 +520,7 @@ function frame() {
   city?.update(controls.target, camera.position.y);
   reeds?.update(controls.target, camera.position.y);
   pipeline.render();
+  if (sail?.active) quality.tick(now);
   requestAnimationFrame(frame);
 }
 
@@ -521,6 +531,6 @@ function fit() {
 }
 addEventListener('resize', fit); fit();
 
-boot().then(() => requestAnimationFrame(frame)).catch((e) => { txt.textContent = 'Błąd ładowania: ' + (e?.message ?? e); console.error(e); });
+(import.meta.env.VITE_PACKED ? import('./core/pack').then((m) => m.initPacks(import.meta.env.BASE_URL)) : Promise.resolve()).then(boot).then(() => requestAnimationFrame(frame)).catch((e) => { txt.textContent = 'Błąd ładowania: ' + (e?.message ?? e); console.error(e); });
 // pierwsza klatka nieba za ekranem ładowania
 renderer.render(scene, camera);

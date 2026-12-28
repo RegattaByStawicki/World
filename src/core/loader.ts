@@ -24,6 +24,11 @@ const BASE = import.meta.env.BASE_URL;
 export const dataUrl = (p: string) => `${BASE}data/${p}`;
 
 export function fetchWithProgress(url: string, type: XMLHttpRequestResponseType, onProgress: (f: number) => void): Promise<any> {
+  if (import.meta.env.VITE_PACKED) return fetch(url).then(async (r) => {      // dane z paczek idą przez fetch (core/pack.ts)
+    if (!r.ok) throw new Error(`${r.status} ${url}`);
+    const v = type === 'json' ? await r.json() : type === 'arraybuffer' ? await r.arrayBuffer() : await r.blob();
+    onProgress(1); return v;
+  });
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open('GET', url); xhr.responseType = type;

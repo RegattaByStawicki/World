@@ -994,7 +994,7 @@ export class Block {
   meta!: BlockMeta;
   private H!: Float32Array;
   private gn = 0;
-  private chunks: { mesh: THREE.Mesh | null; far: THREE.Mesh | null; cx: number; cz: number; i: number; j: number; mat: THREE.MeshStandardMaterial | null; lo: THREE.Texture | null; hi: THREE.Texture | null; hiLoading: boolean; tPhoto: { value: THREE.Texture | null } }[] = [];
+  private chunks: { mesh: THREE.Mesh | null; far: THREE.Mesh | null; cx: number; cz: number; i: number; j: number; mat: THREE.MeshStandardMaterial | null; lo: THREE.Texture | null; hi: THREE.Texture | null; hiLoading: boolean; hiFail?: number; tPhoto: { value: THREE.Texture | null } }[] = [];
   private aniso = 8; private url = (f: string) => f; private photo = false;
   /** Wyposażenie Centrum Żeglarskiego (docs/centrum-gta.md, krok 4): latarnie, ławki, kosze na promenadzie,
    *  łodzie na kozłach na placu przy TSUNAMI, krzaki przy budynkach. */
@@ -1157,7 +1157,7 @@ export class Block {
       M.quays = M.quays.filter((q) => !q.some((p) => inZ(p[0], p[1])));
       this.gtaZone = gj.zone; this.gtaShore = gj.shore; this.gtaCurbs = gj.curbs ?? [];
       // mapa klas strefy: tylko kanał R (oszczędność pamięci: 1 bajt/piksel)
-      const gimg0 = await new Promise<HTMLImageElement>((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = rej; im.src = url('gta.png'); });
+      const gimg0 = await new Promise<HTMLImageElement>((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = rej; im.src = THREE.DefaultLoadingManager.resolveURL(url('gta.png')); });
       const GW = gimg0.width, GH = gimg0.height, gd = new Uint8Array(GW * GH);
       { const c2 = document.createElement('canvas'); c2.width = GW; c2.height = GH; const x2 = c2.getContext('2d', { willReadFrequently: true })!; x2.drawImage(gimg0, 0, 0);
         const rgba = x2.getImageData(0, 0, GW, GH).data; for (let i = 0; i < gd.length; i++) gd[i] = rgba[i * 4]; c2.width = c2.height = 1; }
@@ -1345,7 +1345,7 @@ export class Block {
         const z = this.gtaZone, inGta = !!z && ch.cx - 64 >= z[0] && ch.cx + 64 <= z[1] && ch.cz - 64 >= z[2] && ch.cz + 64 <= z[3];
         if (hiNear && !inGta && !ch.hi && !ch.hiLoading) {
           ch.hiLoading = true;
-          new THREE.TextureLoader().load(this.url(`hi/${ch.i}_${ch.j}.jpg`), (t) => { t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = this.aniso; t.flipY = false; t.needsUpdate = true; ch.hi = t; ch.hiLoading = false; }, undefined, () => { ch.hiLoading = false; });
+          new THREE.TextureLoader().load(this.url(`hi/${ch.i}_${ch.j}.jpg`), (t) => { t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = this.aniso; t.flipY = false; t.needsUpdate = true; ch.hi = t; ch.hiLoading = false; }, undefined, () => { ch.hiFail = (ch.hiFail ?? 0) + 1; ch.hiLoading = ch.hiFail >= 2; });   // brak pliku: najwyżej dwie próby, nie co klatkę
         }
         if (ch.hi && d > 320 + cam.y) { ch.hi.dispose(); ch.hi = null; }
         ch.tPhoto.value = hiNear && ch.hi ? ch.hi : ch.lo;
