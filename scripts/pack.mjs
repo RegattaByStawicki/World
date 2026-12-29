@@ -3,7 +3,7 @@
 import { execSync } from 'node:child_process';
 import fs from 'node:fs'; import path from 'node:path';
 const D = 'public/data/', OUT = 'dist-pack/';
-const DETAIL = [-1600, -2600, 2400, 600];          // x0, z0, x1, z1: pełna szczegółowość (L0, 1 m)
+const DETAIL = [-1500, -2000, 2000, 500];          // x0, z0, x1, z1: pełna szczegółowość (L0, 1 m); całość musi zmieścić się w 256 MB
 const LAKE = [-1600, -9000, 5200, 900];            // L1 (2 m): całe jezioro
 const BLOCKS = ['dabie-centrum', 'b0_m1', 'bm1_0', 'bm1_m1', 'b1_m1', 'b0_m2', 'bm1_m2', 'b1_m2'];
 
@@ -38,12 +38,12 @@ add('t_top', 't3d/bridges.json');
 for (const a of fs.readdirSync(D + 'areas')) for (const f of walk('areas/' + a)) add('a_' + a, f);
 for (const f of walk('chars')) add('chars', f);
 for (const e of fs.readdirSync(D, { withFileTypes: true })) if (e.isFile()) add('base', e.name);
-const HEAD = Buffer.from('RGPACK01');               // własny nagłówek: paczka zaczynająca się od JPEG bywa brana za obraz
 const index = { packs: [], files: {} }; let total = 0, max = 0;
 for (const [g, list] of groups) {
-  let off = HEAD.length; const n = index.packs.push(g.replace(/-/g, 'm') + '.bin') - 1;
+  let off = 0; const n = index.packs.push(g.replace(/-/g, 'm') + '.json') - 1;
   for (const [f, d] of list) { index.files[f] = [n, off, d.length]; off += d.length; }
-  fs.writeFileSync(OUT + 'packs/' + index.packs[n], Buffer.concat([HEAD, ...list.map((x) => x[1])])); total += off; max = Math.max(max, off);
+  // base64 w JSON: podgląd artefaktów nie oddaje plików .bin (415)
+  fs.writeFileSync(OUT + 'packs/' + index.packs[n], JSON.stringify({ b64: Buffer.concat(list.map((x) => x[1])).toString('base64') })); total += off; max = Math.max(max, off);
 }
 fs.writeFileSync(OUT + 'packs/index.json', JSON.stringify(index));
 let html = fs.readFileSync(OUT + 'index.html', 'utf8');
