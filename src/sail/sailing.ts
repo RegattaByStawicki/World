@@ -4,6 +4,8 @@ import type { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { hullGeometry } from '../objects/yacht';
 import { hitObstacle } from './colliders';
 import { newState, step, telemetry, lookAhead, Helm, PROFILES, KN, L, B, D2R, TICK, LAND, clamp, wrap180, type BoatState, type CollisionWorld, type Profile, type Wind } from './sim';
+import type { Ocean } from '../world/ocean';
+import { PlayerYacht } from '../objects/playerYacht';
 import { SailHud, loadPrefs, savePrefs, type HudKey } from './hud';
 
 // Żeglowanie w świecie World: model jachtu, wejście gracza, kamery i HUD.
@@ -100,14 +102,13 @@ export class Sailing {
   active = false;
   parked = false;
   readonly yacht = buildYacht();
+  readonly model = new PlayerYacht();
   onEnterKey: (() => void) | null = null;
   state: BoatState;
   wind: Wind;
   assists = { ...PROFILES.casual };
   profile: Profile | null = 'casual';
   cam = 0;
-  /** Ślad kilwateru dla shadera wody: x, z, siła 0..1 (najnowszy pierwszy). */
-  readonly wake: THREE.Vector3[] = [];
   private prev: BoatState;
   private acc = 0;
   private helm = new Helm();
@@ -117,13 +118,20 @@ export class Sailing {
   private lastUser = 0;
   private saved: { min: number; max: number; ztc: boolean; maxPolar: number } | null = null;
   private hud: SailHud;
+  /** Ster analogowy (pasek dotykowy) −1..1; null = nieużywany. */
+  wheel: number | null = null;
+  /** Cel wskazany na wodzie (dotknięcie): jacht trzyma kurs na ten punkt. */
+  goal: { x: number; z: number } | null = null;
+  private marker = new THREE.Mesh(new THREE.RingGeometry(1.6, 2.1, 40).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffd36a, transparent: true, opacity: 0.85, depthWrite: false, fog: false }));
+  private att = { y: 0, p: 0, r: 0 };
   private look = { yaw: 0, pitch: -0.08, zoom: 1, drag: null as { x: number; y: number; id: number } | null };
   private camYaw = 0;
   private probeT = 0; private hudT = 0; private ahead: number | null = null;
 
   constructor(scene: THREE.Scene, private camera: THREE.PerspectiveCamera, private controls: OrbitControls,
-    private heightAt: (x: number, z: number) => number, private onChange: (sailing: boolean) => void) {
+    private heightAt: (x: number, z: number) => number, private ocean: Ocean, private onChange: (sailing: boolean) => void) {
     this.yacht.root.visible = false; scene.add(this.yacht.root);
+    this.model.load(this.yacht.heel).then(() => ocean.setHull(this.model.mask)).catch((e) => console.warn('jacht: zostaje prosty model', e));
     this.world = { land: heightAt, obstacle: hitObstacle };
     const p = loadPrefs();
     this.wind = { from: p.windFrom, tws: p.tws };
@@ -136,7 +144,27 @@ export class Sailing {
     document.addEventListener('visibilitychange', () => this.release());
     controls.addEventListener('start', () => (this.lastUser = performance.now() + 1e9));
     controls.addEventListener('end', () => (this.lastUser = performance.now()));
-    this.bindLook();
+    this.marker.visible = false; this.marker.renderOrder = 5; this.marker.name = 'cel'; scene.add(this.marker);
+    this.bindLook(); this.bindTap();
+  }
+
+  /** Krótkie dotknięcie albo klik w wodę: płyń w tamtą stronę (wymaga asysty kursu: Casual i Sport). */
+  private bindTap() {
+    const el = this.controls.domElement as HTMLElement; let d: { x: number; y: number; t: number } | null = null, multi = false; const ray = new THREE.Raycaster(), hit = new THREE.Vector3(), sea = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+    el.addEventListener('pointerdown', (e) => { if (!e.isPrimary) { multi = true; return; } multi = false; d = e.button === 0 ? { x: e.clientX, y: e.clientY, t: performance.now() } : null; });
+    el.addEventListener('pointerup', (e) => {
+      const s = d; if (!e.isPrimary) return; d = null; if (!s || multi || !this.active || !this.assists.course || el.style.cursor === 'crosshair') return;
+      if (performance.now() - s.t > 350 || Math.hypot(e.clientX - s.x, e.clientY - s.y) > 9) return;
+      ray.setFromCamera(new THREE.Vector2(e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2), this.camera);
+      if (!ray.ray.intersectPlane(sea, hit)) hit.copy(ray.ray.origin).addScaledVector(ray.ray.direction.setY(0).normalize(), 600).setY(0);
+      this.steerTo(hit.x, hit.z);
+    });
+  }
+  steerTo(x: number, z: number) {
+    const s = this.state, dx = x - s.x, dz = z - s.z, r = Math.hypot(dx, dz); if (r < L) return;
+    const k = Math.min(1, 700 / r); this.goal = { x: s.x + dx * k, z: s.z + dz * k }; this.helm.turn = null; this.hud.coach.event('steer');
+    const off = Math.abs(wrap180(this.wind.from - (Math.atan2(dx, -dz) / D2R)));
+    if (off < 44 && !s.engine) this.say('Tam prosto pod wiatr. Jacht popłynie najostrzej, jak może; co jakiś czas zrób Zwrot');
   }
 
   // ---------- wejście ----------
@@ -206,6 +234,7 @@ export class Sailing {
     this.hud.sync();
   }
   tack() {
+    this.goal = null; this.hud.coach.event('tack');
     if (this.state.engine) { this.say('Zwrot działa pod żaglami'); return; }
     this.helm.tack(this.state); this.say(Math.abs(wrap180(this.state.windFrom - this.state.heading)) < 100 ? 'Do zwrotu przez sztag!' : 'Do zwrotu przez rufę!');
   }
@@ -239,13 +268,16 @@ export class Sailing {
     }
     const engine = this.state.engine;
     this.state = newState(x, z, heading, this.wind); this.state.v = v; this.state.engine = engine;
-    this.prev = { ...this.state }; this.acc = 0; this.helm.reset(); this.wake.length = 0; this.camYaw = heading * D2R;
+    this.prev = { ...this.state }; this.acc = 0; this.helm.reset(); this.goal = null; this.ocean.trail(null, 0); this.camYaw = heading * D2R;
   }
   private chase() {
-    const s = this.state, [fx, fz] = this.fwd(), portrait = this.camera.aspect < 0.8 ? 1.35 : 1;
-    this.controls.target.set(s.x, 2.2, s.z);
-    this.camera.position.set(s.x - fx * 24 * portrait, 8 * portrait, s.z - fz * 24 * portrait);
+    const s = this.state, [fx, fz] = this.fwd(), portrait = this.camera.aspect < 0.8 ? 1.3 : 1, r = 17.5 * portrait, a = 0.2;
+    // lekko z zawietrznej strony osi: widać żagle, dziób i wodę przed jachtem
+    const sx = -fx * Math.cos(a) - fz * Math.sin(a) * s.boomSide * -1, sz = -fz * Math.cos(a) + fx * Math.sin(a) * s.boomSide * -1;
+    this.aim.set(s.x + fx * 1.5, 3.6, s.z + fz * 1.5); this.controls.target.copy(this.aim);
+    this.camera.position.set(this.aim.x + sx * r, 6.2 * portrait, this.aim.z + sz * r);
   }
+  private aim = new THREE.Vector3(); private yawRate = 0; private lastH = 0;
 
   enter(at?: { x: number; z: number; heading?: number }) {
     this.spawn(at?.x ?? START.x, at?.z ?? START.z, at?.heading ?? (at ? this.state.heading : START.heading), at ? 0 : 2.5 * KN);
@@ -269,7 +301,7 @@ export class Sailing {
     if (this.saved) { c.minDistance = this.saved.min; c.maxDistance = this.saved.max; c.zoomToCursor = this.saved.ztc; c.maxPolarAngle = this.saved.maxPolar; this.saved = null; }
     c.enabled = true; c.listenToKeyEvents(window);
     if (this.cam !== 0) this.chase();
-    if (!keepBoat) this.wake.length = 0;
+    this.ocean.trail(null, 0); this.marker.visible = false; this.goal = null; this.wheel = null; if (!keepBoat) this.ocean.setBoat(0, 1e7, 0, 1, 0);
     this.hud.show(false);
     this.onChange(false);
   }
@@ -282,9 +314,15 @@ export class Sailing {
     if (!this.active) return;
     const k = this.keys, T = this.touch, down = (...n: string[]) => n.some((x) => k.has(x));
     const user = {
-      rudder: (down('arrowright', 'd') || T.right ? 1 : 0) - (down('arrowleft', 'a') || T.left ? 1 : 0),
+      rudder: this.wheel ?? ((down('arrowright', 'd') || T.right ? 1 : 0) - (down('arrowleft', 'a') || T.left ? 1 : 0)),
       sheet: (down('arrowup', 'w') || T.in ? 1 : 0) - (down('arrowdown', 's') || T.out ? 1 : 0),
     };
+    if (user.rudder) { this.goal = null; if (Math.abs(user.rudder) > 0.4) this.hud.coach.event('steer'); }
+    if (this.goal) {
+      // kurs na wskazany punkt; Helm sam pilnuje kąta martwego
+      const dx = this.goal.x - this.state.x, dz = this.goal.z - this.state.z; if (Math.hypot(dx, dz) < 12 || !this.assists.course) this.goal = null; else if (!this.helm.turn) this.helm.hold = (Math.atan2(dx, -dz) / D2R + 360) % 360;
+    }
+    this.marker.visible = !!this.goal; if (this.goal) { this.marker.position.set(this.goal.x, this.ocean.waveAt(this.goal.x, this.goal.z) + 0.25, this.goal.z); this.marker.scale.setScalar(clamp(Math.hypot(this.goal.x - this.camera.position.x, this.goal.z - this.camera.position.z) / 70, 0.6, 6) * (1 + 0.08 * Math.sin(time * 4))); }
     if (user.sheet && this.assists.trim && !this.state.engine) this.toggleAssist('trim');     // ręczny szot wyłącza autotrym
     this.acc = Math.min(this.acc + dt, 0.25);
     while (this.acc >= TICK) {
@@ -295,18 +333,23 @@ export class Sailing {
     // interpolacja między krokami symulacji (obraz płynny przy każdym FPS)
     const q = this.acc / TICK, a = this.prev, b = this.state, mix = (u: number, v: number) => u + (v - u) * q;
     const x = mix(a.x, b.x), z = mix(a.z, b.z), heading = a.heading + wrap180(b.heading - a.heading) * q;
-    this.pose(x, z, heading, mix(a.heel, b.heel), mix(a.boom, b.boom), time);
-    this.trackWake(x, z, heading, dt);
+    this.pose(x, z, heading, mix(a.heel, b.heel), mix(a.boom, b.boom), time, dt);
+    const [fx, fz] = this.fwd(heading); this.ocean.trail({ x: x + fx * 1.2, z: z + fz * 1.2, speed: b.v }, dt); this.ocean.setBoat(x, z, fx, fz, clamp(Math.abs(b.v) / 3.4, 0, 1) * 0.9);
     this.moveCamera(x, z, heading, dt);
     if ((this.probeT -= dt) <= 0) { this.probeT = 0.4; this.ahead = this.assists.shore && b.v > 0.4 ? lookAhead(b, this.world, clamp(b.v * 14, 20, 60)) : null; }
     if ((this.hudT -= dt) <= 0) { this.hudT = 0.1; this.hud.update(b, telemetry(b), this.ahead); }
   }
 
-  private pose(x: number, z: number, heading: number, heel: number, boom: number, time: number) {
-    const Y = this.yacht, s = this.state, sea = clamp(s.tws / 12, 0.4, 1.8);
-    Y.root.position.set(x, (0.05 * Math.sin(time * 1.4) + 0.03 * Math.sin(time * 2.3 + 1)) * sea, z);
+  private pose(x: number, z: number, heading: number, heel: number, boom: number, time: number, dt: number) {
+    const Y = this.yacht, s = this.state, O = this.ocean, [fx, fz] = this.fwd(heading), A = this.att, e = smooth(dt, 5);
+    // jacht pływa na tych samych falach, które widać: dziób, rufa i burty czytają wysokość wody
+    const w = (f: number, r: number) => O.waveAt(x + fx * f - fz * r, z + fz * f + fx * r), b0 = w(3.4, 0), st = w(-3.4, 0), rt = w(0, 1.4), lt = w(0, -1.4);
+    A.y += ((b0 + st + rt + lt) / 4 * 0.85 - A.y) * e; A.p += (Math.atan2(b0 - st, 6.8) * 0.8 - A.p) * e; A.r += (Math.atan2(lt - rt, 2.8) * 0.35 - A.r) * e;
+    Y.root.position.set(x, A.y, z);
     Y.root.rotation.set(0, -heading * D2R, 0);
-    Y.heel.rotation.set(0.014 * sea * Math.sin(time * 1.1) - Math.min(0.03, s.v * 0.004), 0, (heel + 0.8 * sea * Math.sin(time * 0.9)) * D2R, 'YXZ');
+    Y.heel.rotation.set(A.p + Math.min(0.02, s.v * 0.003), 0, heel * D2R + A.r, 'YXZ');
+    this.model.pose({ boom, side: s.boomSide, flutter: s.flutter, engine: s.engine, load: clamp(s.tws / 18, 0, 1), time, dt });
+    if (this.model.ready) return;
     Y.main.visible = Y.jibMesh.visible = Y.num.visible = !s.engine; Y.furled.visible = s.engine;
     const flap = s.flutter * (0.12 * Math.sin(time * 23) + 0.06 * Math.sin(time * 37));
     Y.boom.rotation.y = boom * D2R + flap * 0.15;
@@ -317,24 +360,19 @@ export class Sailing {
     Y.jibMesh.scale.x = s.boomSide * (1 - s.flutter * 0.7) + flap;
   }
 
-  private trackWake(x: number, z: number, heading: number, dt: number) {
-    const W = this.wake, [fx, fz] = this.fwd(heading), sx = x - fx * L * 0.46, sz = z - fz * L * 0.46;
-    for (const p of W) p.z = Math.max(0, p.z - dt / 14);
-    const power = clamp(Math.abs(this.state.v) / (4 * KN), 0, 1);
-    if (!W.length) W.push(new THREE.Vector3(sx, sz, power));
-    W[0].set(sx, sz, power);
-    if (W.length < 2 || Math.hypot(W[1].x - sx, W[1].y - sz) > 4) { W.unshift(new THREE.Vector3(sx, sz, power)); if (W.length > 12) W.pop(); }
-  }
-
   private moveCamera(x: number, z: number, heading: number, dt: number) {
     const c = this.controls, cam = this.camera, o = this.look, tgt = new THREE.Vector3(x, 2.2, z);
+    this.yawRate += (wrap180(heading - this.lastH) / Math.max(dt, 1e-3) - this.yawRate) * smooth(dt, 3); this.lastH = heading;
     if (this.cam === 0) {
-      // za rufą: podąża za jachtem i wraca za rufę, gdy gracz się nie rozgląda
-      cam.position.add(tgt.clone().sub(c.target)); c.target.copy(tgt);
+      // za rufą: punkt patrzenia wyprzedza jacht w stronę skrętu, kamera wraca za rufę, gdy gracz się nie rozgląda
+      const [fx, fz] = this.fwd(heading), lead = clamp(this.yawRate * 0.12, -2.2, 2.2);
+      const want = new THREE.Vector3(x + fx * 1.5 - fz * lead, 3.6 + this.att.y * 0.5, z + fz * 1.5 + fx * lead), d = want.clone().sub(this.aim);
+      if (d.length() > 20) this.aim.copy(want); else { this.aim.x += d.x * smooth(dt, 9); this.aim.z += d.z * smooth(dt, 9); this.aim.y += d.y * smooth(dt, 2); }
+      cam.position.add(this.aim.clone().sub(c.target)); c.target.copy(this.aim);
       if (performance.now() - this.lastUser > 2500) {
-        const [fx, fz] = this.fwd(heading), off = cam.position.clone().sub(tgt), r = Math.hypot(off.x, off.z), cur = Math.atan2(off.x, off.z);
-        const na = cur + wrap180((Math.atan2(-fx, -fz) - cur) / D2R) * D2R * smooth(dt, 0.8);
-        cam.position.set(tgt.x + Math.sin(na) * r, cam.position.y, tgt.z + Math.cos(na) * r);
+        const off = cam.position.clone().sub(this.aim), r = Math.hypot(off.x, off.z), cur = Math.atan2(off.x, off.z), back = Math.atan2(-fx, -fz) + 0.2 * this.state.boomSide;
+        const na = cur + wrap180((back - cur) / D2R) * D2R * smooth(dt, 0.9 + Math.min(1.4, Math.abs(this.yawRate) * 0.1));
+        cam.position.set(this.aim.x + Math.sin(na) * r, cam.position.y, this.aim.z + Math.cos(na) * r);
       }
       return;
     }
@@ -343,14 +381,14 @@ export class Sailing {
     if (this.cam === 1) {
       // kokpit: na nawietrznej burcie, przed sternikiem; głowa przechyla się tylko częściowo z jachtem
       this.yacht.root.updateMatrixWorld(true);
-      cam.position.copy(this.yacht.heel.localToWorld(new THREE.Vector3(-this.state.boomSide * B * 0.24, 2.75, L * 0.34)));
+      cam.position.copy(this.yacht.heel.localToWorld(new THREE.Vector3(-this.state.boomSide * 0.95, this.model.ready ? 2.55 : 2.75, L * 0.36)));
       cam.up.set(0, 1, 0);
       const a = heading * D2R - o.yaw, p = o.pitch;
       cam.lookAt(cam.position.x + Math.sin(a) * Math.cos(p), cam.position.y + Math.sin(p), cam.position.z - Math.cos(a) * Math.cos(p));
       cam.rotateZ(this.yacht.heel.rotation.z * 0.35 * Math.cos(o.yaw));
     } else if (this.cam === 2) {
       const a = this.camYaw + this.state.boomSide * 1.9 - o.yaw, r = 20 * o.zoom * (cam.aspect < 0.8 ? 1.5 : 1);
-      cam.position.set(x + Math.sin(a) * r, clamp(3.2 - o.pitch * 14, 1.8, 18), z - Math.cos(a) * r);
+      cam.position.set(x + Math.sin(a) * r, clamp(2.6 - o.pitch * 14, 1.2, 18), z - Math.cos(a) * r);
       cam.lookAt(x, 5, z);
     } else {
       const h = 95 * o.zoom;

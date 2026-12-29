@@ -1,5 +1,6 @@
 import type { Sailing } from './sailing';
 import { CAMERAS } from './sailing';
+import { Coach } from './coach';
 import { optSail, NO_GO, L, D2R, LAND, PROFILES, type BoatState, type Telemetry, type Profile } from './sim';
 
 // HUD żeglugi: przyrządy, minimapa, przyciski i ustawienia. Tylko czyta stan; zmiany idą przez metody Sailing.
@@ -33,6 +34,7 @@ export class SailHud {
   private toastEl: HTMLElement;
   private toastTimer = 0;
   private map: MiniMap;
+  readonly coach: Coach;
   private $ = (id: string) => document.getElementById(id)!;
 
   constructor(private sail: Sailing) {
@@ -54,10 +56,8 @@ export class SailHud {
       </div>
       <button class="minimap" id="sail-map" aria-label="Minimapa, zmień skalę"><canvas width="300" height="300"></canvas><span id="sail-map-scale"></span></button>
       <div class="ahead" id="sail-ahead" hidden></div>
-      <div class="sail-pad left">
-        <button class="pad" data-k="left" aria-label="ster w lewo">◀</button>
-        <button class="pad" data-k="right" aria-label="ster w prawo">▶</button>
-      </div>
+      <div class="coach" id="sail-coach" hidden></div>
+      <div class="wheel" id="sail-wheel" role="slider" aria-label="Ster" aria-valuemin="-100" aria-valuemax="100" aria-valuenow="0"><span>◀</span><i></i><b id="sail-knob"></b><span>▶</span></div>
       <div class="sail-acts">
         <button class="act" id="act-tack">Zwrot</button>
         <button class="act" id="act-trim">Autotrym</button>
@@ -79,6 +79,8 @@ export class SailHud {
       for (const t of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) b.addEventListener(t, () => set(false));
       b.addEventListener('contextmenu', (e) => e.preventDefault());
     });
+    this.coach = new Coach(this.$('sail-coach'), matchMedia('(pointer: coarse)').matches);
+    this.bindWheel(this.$('sail-wheel'));
     this.$('act-tack').onclick = () => sail.tack();
     this.$('act-trim').onclick = () => sail.toggleAssist('trim');
     this.$('act-course').onclick = () => sail.toggleAssist('course');
@@ -95,6 +97,15 @@ export class SailHud {
     this.sync();
   }
 
+  /** Ster analogowy: im dalej od środka, tym mocniejszy skręt; po puszczeniu wraca do zera. */
+  private bindWheel(w: HTMLElement) {
+    let id = -1; const set = (e: PointerEvent) => { const r = w.getBoundingClientRect(), v = Math.max(-1, Math.min(1, (e.clientX - r.left - r.width / 2) / (r.width * 0.36))); this.sail.wheel = Math.abs(v) < 0.08 ? 0 : Math.sign(v) * Math.pow(Math.abs(v), 1.2); };
+    w.addEventListener('pointerdown', (e) => { e.preventDefault(); id = e.pointerId; try { w.setPointerCapture(id); } catch { /* zdarzenie bez wskaźnika */ } set(e); w.classList.add('on'); });
+    w.addEventListener('pointermove', (e) => { if (e.pointerId === id) set(e); });
+    for (const t of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) w.addEventListener(t, (e) => { if (e.pointerId !== id) return; id = -1; this.sail.wheel = null; w.classList.remove('on'); });
+    w.addEventListener('contextmenu', (e) => e.preventDefault());
+  }
+
   private buildSettings() {
     const s = this.sail, el = this.$('sail-set');
     el.innerHTML = `
@@ -104,8 +115,10 @@ export class SailHud {
       <label class="rng">Wiatr z kierunku <output id="set-dir-o"></output><input id="set-dir" type="range" min="0" max="355" step="5"></label>
       <label class="rng">Siła wiatru <output id="set-tws-o"></output><input id="set-tws" type="range" min="3" max="24" step="1"></label>
       <div class="seg" role="group" aria-label="Grafika" id="set-gfx"></div>
+      <button class="wide" id="set-diag">Panel diagnostyczny (F3)</button>
+      <button class="wide" id="set-coach">Pokaż podpowiedzi od nowa</button>
       <button class="wide" id="set-restart">Wróć na pozycję startową</button>
-      <p>Jacht treningowy World, ok. 31 stóp (to nie BoB). Fizyka tymczasowa, przed kalibracją. Dno uproszczone, bez pomiaru głębokości.</p>
+      <p>Jacht treningowy, ok. 31 stóp (to nie BoB); wygląd z Bety. Fizyka tymczasowa, przed kalibracją. Dno uproszczone, bez pomiaru głębokości.</p>
       <p class="keys">A/D ster · W/S szoty lub gaz · T zwrot · R autotrym · F kurs · C lub 1–4 kamera · M silnik · Backspace start</p>`;
     el.querySelectorAll<HTMLButtonElement>('[data-p]').forEach((b) => (b.onclick = () => s.setProfile(b.dataset.p as Profile)));
     el.querySelectorAll<HTMLInputElement>('[data-a]').forEach((b) => (b.onchange = () => { s.toggleAssist(b.dataset.a as 'trim'); b.blur(); }));
@@ -113,6 +126,7 @@ export class SailHud {
     dir.value = String(Math.round(s.wind.from / 5) * 5); tws.value = String(s.wind.tws);
     const apply = () => { s.setWind(+dir.value, +tws.value); this.sync(); };
     for (const i of [dir, tws]) { i.oninput = apply; i.onchange = () => i.blur(); }
+    this.$('set-coach').onclick = () => { this.coach.restart(); this.coach.on = true; this.toggleSettings(false); };
     this.$('set-restart').onclick = () => { s.restart(); this.toggleSettings(false); };
   }
 
@@ -124,7 +138,8 @@ export class SailHud {
   sync() {
     const s = this.sail, e = s.state?.engine;
     this.$('act-trim').classList.toggle('on', s.assists.trim); this.$('act-course').classList.toggle('on', s.assists.course);
-    this.$('act-cam').textContent = CAMERAS[s.cam];
+    this.$('act-cam').textContent = CAMERAS[s.cam]; this.coach.on = s.profile === 'casual';
+    this.root.classList.toggle('simple', s.profile === 'casual'); this.root.classList.toggle('no-sheet', s.assists.trim && !e);
     this.root.querySelectorAll<HTMLElement>('.pad[data-k=in] small').forEach((x) => (x.textContent = e ? 'gaz +' : 'wybierz'));
     this.root.querySelectorAll<HTMLElement>('.pad[data-k=out] small').forEach((x) => (x.textContent = e ? 'gaz −' : 'luzuj'));
     this.root.querySelectorAll<HTMLElement>('[data-p]').forEach((b) => b.classList.toggle('on', b.dataset.p === s.profile));
@@ -157,6 +172,8 @@ export class SailHud {
     $('sail-trim-bar').style.left = (s.engine ? (s.throttle + 1) * 50 : s.sheet / 90 * 100) + '%';
     $('sail-trim-opt').style.left = s.engine ? '50%' : opt / 90 * 100 + '%';
     $('sail-ahead').hidden = ahead === null; if (ahead !== null) set('sail-ahead', `Przeszkoda przed dziobem: ${Math.round(ahead / 5) * 5} m`);
+    const kn = Math.max(-1, Math.min(1, s.rudder)); $('sail-knob').style.transform = `translate(-50%, -50%) translateX(${(kn * 62).toFixed(1)}px) rotate(${(kn * 100).toFixed(0)}deg)`;
+    this.coach.update(s, 0.1);
     this.map.draw(s, (x, z) => this.sail.landAt(x, z));
   }
 }

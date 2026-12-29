@@ -10,7 +10,7 @@ export function showStart(sail: Sailing, go: () => void) {
     <p>Szczecin w skali 1:1. Startujesz na otwartej wodzie na północ od Centrum Żeglarskiego.</p>
     <fieldset><legend>Ile ma pomagać jacht?</legend>${(Object.keys(PROFILE_INFO) as Profile[]).map((p) => `<label><input type="radio" name="profil" value="${p}"${p === cur ? ' checked' : ''}><span><b>${PROFILE_INFO[p][0]}</b>${PROFILE_INFO[p][1]}</span></label>`).join('')}</fieldset>
     <button type="submit">Wypłyń</button>
-    <small>${touch ? 'Ster: ◀ ▶ po lewej. Szoty: po prawej. Przeciągnij palcem, aby się rozejrzeć.' : 'Ster: A i D albo strzałki. Szoty: W i S. T robi zwrot, C zmienia kamerę, O otwiera ustawienia.'}<br>PLAYABLE-01, wersja testowa. Fizyka tymczasowa, dno uproszczone.</small></div>`;
+    <small>${touch ? 'Dotknij wody, aby tam popłynąć, albo użyj steru po lewej. Przeciągnij palcem, aby się rozejrzeć.' : 'Kliknij wodę, aby tam popłynąć. Ster: A i D albo strzałki. Szoty: W i S. T robi zwrot, C zmienia kamerę, O otwiera ustawienia.'}<br>PLAYABLE-02, wersja testowa. Fizyka tymczasowa, dno uproszczone.</small></div>`;
   document.body.appendChild(el);
   const btn = el.querySelector('button')!; btn.focus({ preventScroll: true });
   const start = () => {

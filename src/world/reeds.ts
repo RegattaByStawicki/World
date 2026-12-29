@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { dataUrl, fetchWithProgress } from '../core/loader';
+import { LodField, type Source } from '../render/field';
 import { QUALITY } from '../core/geo';
 
 // Trzciny i szuwary: kępy wzdłuż brzegów (dane: scripts/prep_reeds.py — ortofoto GUGiK + OSM).
@@ -44,11 +45,10 @@ function reedTexture() {
 }
 
 /** Kępa: 3 karty co 60°, każda w 3 segmentach pionowych (gięcie na wietrze). Wysokość 1 (skala instancji). */
-function clumpGeometry() {
+function clumpGeometry(cards = 3, SEG = 3, Wc = 2.4) {
   const parts: number[] = [], uvs: number[] = [], nrm: number[] = [], idx: number[] = [];
-  const Wc = 2.4, SEG = 3;
-  for (let c = 0; c < 3; c++) {
-    const a = (c / 3) * Math.PI + 0.3, ca = Math.cos(a), sa = Math.sin(a);
+  for (let c = 0; c < cards; c++) {
+    const a = (c / cards) * Math.PI + 0.3, ca = Math.cos(a), sa = Math.sin(a);
     const base = parts.length / 3;
     for (let j = 0; j <= SEG; j++) for (let i = 0; i <= 1; i++) {
       const u = i, v = j / SEG, px = (u - 0.5) * Wc;
@@ -82,14 +82,13 @@ const WIND = /* glsl */`
   transformed.y -= 0.05 * kk * gust;`;
 
 export class Reeds {
-  private loaded = new Map<string, THREE.InstancedMesh>();
+  private loaded = new Map<string, Source>();
+  private field!: LodField;
   private pending = new Set<string>();
   private index = new Map<string, number>();
   private tile = 1000;
   private last = 0;
-  private geo = clumpGeometry();
   private mat: THREE.MeshStandardMaterial;
-  private depthMat: THREE.MeshDepthMaterial;
   readonly group = new THREE.Group();
   private ready = false;
 
@@ -102,8 +101,8 @@ export class Reeds {
     };
     this.mat = new THREE.MeshStandardMaterial({ map, alphaTest: 0.42, side: THREE.DoubleSide, roughness: 0.92, metalness: 0 });
     this.mat.onBeforeCompile = patch;
-    this.depthMat = new THREE.MeshDepthMaterial({ map, alphaTest: 0.42, depthPacking: THREE.RGBADepthPacking, side: THREE.DoubleSide });
-    this.depthMat.onBeforeCompile = patch;
+    const q = QUALITY.mobile;
+    this.field = new LodField('trzciny', [{ geo: clumpGeometry(3, 3), mat: this.mat, to: q ? 45 : 110 }, { geo: clumpGeometry(2, 1), mat: this.mat, to: q ? 260 : 520, mirror: !q }, { geo: clumpGeometry(1, 1, 3.2), mat: this.mat, to: q ? 800 : 1700 }], 64);
     this.group.name = 'trzciny';
     scene.add(this.group);
     fetchWithProgress(dataUrl('reeds/index.json'), 'json', () => {}).then((ix: { tile: number; tiles: [number, number, number][] }) => {
@@ -125,7 +124,7 @@ export class Reeds {
     }
     want.sort((a, b) => a[1] - b[1]);
     for (const [k] of want) if (!this.loaded.has(k) && !this.pending.has(k) && this.pending.size < 2) this.load(k);
-    for (const [k, m] of this.loaded) if (this.dist(k, target) > R + 900) { this.group.remove(m); m.dispose(); this.loaded.delete(k); }
+    for (const [k, m] of this.loaded) if (this.dist(k, target) > R + 900) { this.field.remove(m); this.loaded.delete(k); }
   }
 
   private dist(k: string, t: THREE.Vector3) {
@@ -144,7 +143,7 @@ export class Reeds {
       const cnt = QUALITY.mobile ? Math.ceil(total / 3) : total;   // rekordy są przemieszane — 1/3 to równomiernie rzadszy szuwar
       const [i, j] = k.split('_').map(Number);
       const ox = i * this.tile, oz = j * this.tile;
-      const mesh = new THREE.InstancedMesh(this.geo, this.mat, cnt);
+      const M = new Float32Array(cnt * 16), CC = new Float32Array(cnt * 3);
       const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
       const col = new THREE.Color();
       for (let r = 0; r < cnt; r++) {
@@ -159,17 +158,12 @@ export class Reeds {
         const wsc = 0.9 + ((tn * 7.31) % 1) * 0.6;
         q.setFromAxisAngle(up, tn * Math.PI * 6);
         m.compose(p.set(x, y, z), q, s.set(wsc, hh, wsc));
-        mesh.setMatrixAt(r, m);
+        m.toArray(M, r * 16);
         // odcień: od soczystej zieleni po płową; w wodzie odrobinę ciemniej
         col.setRGB(1.12 + tn * 0.2, 1.15 + tn * 0.08, 1.0 - tn * 0.12).multiplyScalar(wet ? 0.95 : 1.05);
-        mesh.setColorAt(r, col);
+        col.toArray(CC, r * 3);
       }
-      mesh.instanceMatrix.needsUpdate = true;
-      mesh.computeBoundingSphere();
-      mesh.castShadow = !QUALITY.mobile; mesh.receiveShadow = true;
-      mesh.customDepthMaterial = this.depthMat;
-      mesh.name = 'trzciny:' + k;
-      this.group.add(mesh); this.loaded.set(k, mesh);
+      this.loaded.set(k, this.field.add(M, CC));
     } catch (e) { console.warn('trzciny', k, e); } finally { this.pending.delete(k); }
   }
 }

@@ -24,11 +24,16 @@ function lazyBlocks() {
 }
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { makeSky, makeClouds, PALETTE } from './render/style';
+import { PALETTE } from './render/style';
+import { buildSky } from './render/sky';
+import { Ocean } from './world/ocean';
+import { fieldRoot, fieldStats, updateFields } from './render/field';
+import { initForest } from './world/forest';
+import { splitCells, updateCells } from './render/cells';
+import { Diag, gpuInfo } from './render/diag';
 import { ProgressTracker, dataUrl, fetchWithProgress, loadImage, loadGray, nextFrame } from './core/loader';
 import { QUALITY, type WorldMeta } from './core/geo';
-import { buildTerrain, buildFarLand, sampleHeight, type HeightField } from './world/terrain';
-import { buildWater } from './world/water';
+import { buildTerrain, buildFarLand, sampleHeight, updateTerrain, type HeightField } from './world/terrain';
 import { buildTrees } from './world/trees';
 import { buildCentrum, footprints, insideRect } from './scenes/centrum';
 import { buildOsmPort, pointInPoly } from './scenes/osmPort';
@@ -69,13 +74,13 @@ const renderer = new THREE.WebGLRenderer({ antialias: QUALITY.antialias, powerPr
 renderer.setPixelRatio(QUALITY.pixelRatio);
 renderer.setSize(innerWidth, innerHeight);
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 0.62;
+renderer.toneMappingExposure = 0.68;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;
 $('app').appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
-const fog = new THREE.FogExp2(PALETTE.fog.getHex(), 0.0005);
+const fog = new THREE.FogExp2(PALETTE.fog.getHex(), 0.0003);
 scene.fog = fog;
 const camera = new THREE.PerspectiveCamera(52, innerWidth / innerHeight, 0.3, 16000);
 camera.position.set(100, 30, -205);
@@ -92,37 +97,38 @@ controls.keyPanSpeed = 25;
 // słońce: późne popołudnie, od zachodu-północnego zachodu
 // popołudnie: słońce od zachodu-północnego zachodu, naturalne niebo
 const sunDir = new THREE.Vector3(-0.72, 0.42, -0.55).normalize();
-const sky = makeSky(sunDir);
-scene.add(sky);
-const clouds = makeClouds(sunDir);
-scene.add(clouds);
+const sky = buildSky(renderer, sunDir);
+scene.add(sky.mesh); fog.color.copy(sky.horizon);
+scene.add(fieldRoot);
 
-const hemi = new THREE.HemisphereLight(PALETTE.hemiSky, PALETTE.hemiGround, 0.6); scene.add(hemi);
-const sun = new THREE.DirectionalLight(PALETTE.sunLight, 2.5);
+const hemi = new THREE.HemisphereLight(0x9fc4ef, 0x6d6a55, 0.55); scene.add(hemi);
+const sun = new THREE.DirectionalLight(0xfff1d8, 3.3);
 sun.castShadow = true;
-sun.shadow.mapSize.set(QUALITY.mobile ? 1024 : 4096, QUALITY.mobile ? 1024 : 4096);
-const S = 170; Object.assign(sun.shadow.camera, { left: -S, right: S, top: S, bottom: -S, near: 10, far: 1400 });
-sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.6; sun.shadow.radius = 2.5;
+sun.shadow.mapSize.set(QUALITY.mobile ? 1024 : 2048, QUALITY.mobile ? 1024 : 2048);
+const S = QUALITY.mobile ? 40 : 90; Object.assign(sun.shadow.camera, { left: -S, right: S, top: S, bottom: -S, near: 10, far: 1400 });
+sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.12; sun.shadow.radius = 2;
 scene.add(sun, sun.target);
 
-const water = buildWater(sunDir, fog);
-scene.add(water.mesh);
-const uTime = water.uniforms.uTime;
+const water = new Ocean(renderer, sunDir, fog, sky.cube, (x, z) => heightAt(x, z));
+scene.add(water.mesh, water.wake);
+const uTime = water.uniforms.uTime as { value: number };
 // potok renderowania: GTAO, woda z odbiciami, bloom, gradacja, SMAA (G — przełącz, ?lite — wyłączony)
-const pipeline = new Pipeline(renderer, scene, camera, water);
-pipeline.setSize(innerWidth, innerHeight);
+const pipeline = new Pipeline(renderer, scene, camera);
 pipeline.enabled = !QUALITY.mobile && !/[?&]lite/.test(location.search);
-if (!pipeline.enabled) water.uniforms.uSSR.value = 0;
-addEventListener('keydown', (e) => { if ((e.key === 'g' || e.key === 'G') && !(e.target instanceof HTMLInputElement)) { pipeline.enabled = !pipeline.enabled; water.uniforms.uSSR.value = pipeline.enabled ? 1 : 0; } });
+pipeline.setSize(innerWidth, innerHeight);
+let lodK = 1;
+addEventListener('keydown', (e) => { if ((e.key === 'g' || e.key === 'G') && !(e.target instanceof HTMLInputElement)) { pipeline.enabled = !pipeline.enabled; } });
 (window as any).__pipeline = pipeline;
-const quality = new AutoQuality(renderer, pipeline, (on) => { pipeline.enabled = on; water.uniforms.uSSR.value = on ? 1 : 0; }, () => fit(), (t) => sail?.say(t));
+const quality = new AutoQuality(renderer, pipeline, QUALITY.mobile, (p) => {
+  water.mirrorSize = p.mirror; lodK = p.lod;
+  if (sun.shadow.mapSize.x !== p.shadow) { sun.shadow.mapSize.set(p.shadow, p.shadow); sun.shadow.map?.dispose(); (sun.shadow as any).map = null; }
+}, () => fit(), (t) => sail?.say(t));
+const diag = new Diag(renderer, quality, () => [`cienie ${sun.shadow.mapSize.x}   odbicia ${water.mirrorSize}   teren 3D ${t3d?.group.children.length ?? 0} kafelków`]);
+(window as any).__diag = diag; (window as any).__quality = quality; (window as any).__fields = fieldStats; (window as any).__water = water;
 
 function envFromSky() {
-  const pm = new THREE.PMREMGenerator(renderer);
-  const s2 = new THREE.Scene(); s2.add(makeSky(sunDir));
-  scene.environment = pm.fromScene(s2, 0, 0.1, 9000).texture;
-  scene.environmentIntensity = 0.12;
-  pm.dispose();
+  scene.environment = sky.env;
+  scene.environmentIntensity = 0.55;
 }
 
 // ---------- ładowanie ----------
@@ -255,7 +261,8 @@ async function boot() {
     scene.add(buildBridges(br.filter((b: any) => !replacedByManualBridge(b.pts) && !b.pts.some(([x, z]: [number, number]) => in3d(x, z))), (x, z) => heightAt(x, z)));
     if (t3d) {
       const b3 = await fetchWithProgress(dataUrl('t3d/bridges.json'), 'json', () => {});
-      scene.add(buildBridges3D(b3.filter((b: any) => !replacedByManualBridge(b.p.map((q: number[]) => [q[0], q[1]])))));
+      const bg = buildBridges3D(b3.filter((b: any) => !replacedByManualBridge(b.p.map((q: number[]) => [q[0], q[1]]))));
+      scene.add(bg); const ms: THREE.Mesh[] = []; bg.traverse((o) => { if ((o as THREE.Mesh).isMesh) ms.push(o as THREE.Mesh); }); for (const m of ms) splitCells(m, 400, 3500);
     }
   } catch (e) { console.warn('mosty:', e); }
   scene.add(buildShips(SHIPS, uTime));
@@ -305,7 +312,7 @@ async function boot() {
   const inWest = (x: number, z: number) => !!wE && x > wE.x0 && x < wE.x1 && z > wE.z0 && z < wE.z1;
   const rgTrees = meta.region.trees.filter(([x, z]) => !inCz(x, z) && !inWest(x, z) && heightAt(x, z) > 0.3 && !LANDMARK_RECTS.some((r) => insideRect(x, z, r))).slice(0, QUALITY.regionTrees);
   const westTrees = (meta.west?.trees ?? []).filter(([x, z]) => heightAt(x, z) > 0.3 && !westBuildings.some((pg) => pointInPoly(x, z, pg)) && !LANDMARK_RECTS.some((r) => insideRect(x, z, r)));
-  scene.add(buildTrees([...czTrees, ...westTrees, ...rgTrees].filter(([x, z]) => !in3d(x, z)), (x, z) => Math.max(heightAt(x, z), 0.5), rng));
+  buildTrees([...czTrees, ...westTrees, ...rgTrees].filter(([x, z]) => !in3d(x, z)), (x, z) => Math.max(heightAt(x, z), 0.5), rng);
   $('attrib').textContent = [meta.osmAttribution, meta.attribution].filter(Boolean).join(' · ');
   if (meta.marinas?.length) {
     const osmPorts = portsFromOsm(meta.marinas);
@@ -314,6 +321,8 @@ async function boot() {
     scene.add(pins.group);
   }
   progress.set('build', 1);
+  sun.position.copy(sunDir).multiplyScalar(600); sun.target.position.set(0, 0, 0);
+  initForest(renderer, sun, hemi, scene.environment, scene.environmentIntensity);
   await nextFrame();
 
   renderer.compile(scene, camera);
@@ -321,7 +330,7 @@ async function boot() {
   $('hud').hidden = false;
   setTimeout(() => ($('hint').style.opacity = '0'), 9000);
   setupPorts();
-  sail = new Sailing(scene, camera, controls, (x, z) => heightAt(x, z), () => { flight = null; $('ports').hidden = true; });
+  sail = new Sailing(scene, camera, controls, (x, z) => heightAt(x, z), water, () => { flight = null; $('ports').hidden = true; });
   (window as any).__world.sail = sail; (window as any).__world.t3d = t3d;
   setupModes();
   const hp2 = new URLSearchParams(location.hash.slice(1)).get('port') ?? location.hash.slice(1);
@@ -329,6 +338,8 @@ async function boot() {
   if (start) { flyTo(start); if (flight) flight.dur = 1; }
   else showStart(sail, () => $('btn-sail').click());
   quality.buttons($('set-gfx'));
+  $('set-diag').onclick = () => { diag.toggle(); $('set-diag').classList.toggle('on', diag.on); };
+  if (gpuInfo(renderer).software) toast('Przeglądarka rysuje bez karty graficznej — włącz akcelerację sprzętową w jej ustawieniach');
 }
 
 // ---------- szybka podróż między portami ----------
@@ -480,7 +491,7 @@ let last = performance.now();
 const tmp = new THREE.Vector3();
 function frame() {
   const now = performance.now(); const dt = Math.min((now - last) / 1000, 0.1); last = now;
-  uTime.value += dt;
+  diag.begin();
   if (flight) {
     const k = Math.min(1, (performance.now() - flight.t0) / flight.dur);
     const e = k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2;
@@ -492,24 +503,23 @@ function frame() {
   walker?.update(dt);
   ghost?.update(dt);
   if (sail?.active) { water.setWind(sail.wind.from, sail.wind.tws); }
-  water.setWake(sail?.wake ?? []);
   if (!sail?.ownsCamera) controls.update();
   // kamera nie wchodzi pod wodę/teren
   const g = Math.max(0, heightAt(camera.position.x, camera.position.z));
   if (camera.position.y < g + 1.6) camera.position.y = g + 1.6;
-  sky.position.copy(camera.position); clouds.position.set(camera.position.x * 0.92, 0, camera.position.z * 0.92);
+  sky.mesh.position.copy(camera.position);
   // precyzja głębi: bliska płaszczyzna rośnie z wysokością (z lotu ptaka woda i ląd się nie „gryzą”)
   const near = THREE.MathUtils.clamp((camera.position.y - g) * 0.02, 0.3, 60);
   if (Math.abs(near - camera.near) > 0.05) { camera.near = near; camera.updateProjectionMatrix(); }
   // mgła rzednie z wysokością — z góry widać całe jezioro
-  fog.density = 0.0003 / (1 + Math.max(0, camera.position.y - 40) / 300);
+  fog.density = 0.00022 / (1 + Math.max(0, camera.position.y - 40) / 300);
   water.uniforms.uFogDensity.value = fog.density;
   // cień podąża za punktem obserwacji (skok co 8 m — bez migotania)
   tmp.copy(controls.target); tmp.x = Math.round(tmp.x / 8) * 8; tmp.z = Math.round(tmp.z / 8) * 8; tmp.y = 0;
   sun.target.position.copy(tmp); sun.position.copy(tmp).addScaledVector(sunDir, 600);
   const d = camera.position.distanceTo(controls.target);
-  const Sz = THREE.MathUtils.clamp(d * 1.3, 60, 420);
-  if (Math.abs(sun.shadow.camera.right - Sz) > 10) { Object.assign(sun.shadow.camera, { left: -Sz, right: Sz, top: Sz, bottom: -Sz }); sun.shadow.camera.updateProjectionMatrix(); }
+  const Sz = QUALITY.mobile ? THREE.MathUtils.clamp(d * 1.2, 34, 160) : THREE.MathUtils.clamp(d * 1.6, 80, 420);
+  if (Math.abs(sun.shadow.camera.right - Sz) > Sz * 0.12) { Object.assign(sun.shadow.camera, { left: -Sz, right: Sz, top: Sz, bottom: -Sz }); sun.shadow.camera.updateProjectionMatrix(); }
   centrum?.update(uTime.value);
   pins?.update(camera);
   areas?.update(controls.target, camera.position.y);
@@ -519,10 +529,31 @@ function frame() {
   crowd?.update(dt, camera.position);
   city?.update(controls.target, camera.position.y);
   reeds?.update(controls.target, camera.position.y);
+  updateTerrain(camera.position); updateCells(camera.position, lodK); tidyShadows();
+  updateFields(camera, Math.min(Sz, 120), lodK);
+  water.update(dt, camera, controls.target);
+  water.renderMirror(renderer, scene, camera);
   pipeline.render();
-  if (sail?.active) quality.tick(now);
+  diag.end(now);
+  quality.tick(now);
   requestAnimationFrame(frame);
 }
+
+/** Cień rzucają tylko rzeczy, które mieszczą się w zasięgu mapy cieni; wielkie zbiorcze siatki odpadają zawsze (rysowały się w całości drugi raz). */
+let shT = 0; const shOn = new WeakSet<THREE.Object3D>();
+function tidyShadows() {
+  const now = performance.now(); if (now - shT < 700) return; shT = now; const c = controls.target, R = sun.shadow.camera.right * 1.3;
+  const walk = (o: THREE.Object3D) => {
+    if (!o.visible || o === fieldRoot || o === t3d?.group || o.name === 'moj-jacht') return; const m = o as THREE.Mesh;
+    if (m.isMesh && (m.castShadow || shOn.has(m))) {
+      shOn.add(m); const im = m as THREE.InstancedMesh; if (im.isInstancedMesh && !im.boundingSphere) im.computeBoundingSphere(); const s = im.isInstancedMesh ? im.boundingSphere! : m.geometry.boundingSphere;
+      if (s) { sphere.copy(s).applyMatrix4(m.matrixWorld); m.castShadow = sphere.radius < 450 && Math.hypot(sphere.center.x - c.x, sphere.center.z - c.z) < R + sphere.radius; }
+    }
+    for (const k of o.children) walk(k);
+  };
+  walk(scene);
+}
+const sphere = new THREE.Sphere();
 
 function fit() {
   camera.aspect = innerWidth / innerHeight;

@@ -15,6 +15,8 @@ export function segDist(px: number, pz: number, a: [number, number], b: [number,
 
 let templates: YachtTemplate[] | null = null;
 export function yachtTemplates() { return (templates ??= [7.2, 8.6, 10, 11.6].map((L, i) => yachtTemplate(L, [0x1f3f66, 0x23476e, 0x5b6670, 0x183152][i]))); }
+let lows: YachtTemplate[] | null = null;
+const yachtLows = () => (lows ??= [7.2, 8.6, 10, 11.6].map((L, i) => yachtTemplate(L, [0x1f3f66, 0x23476e, 0x5b6670, 0x183152][i], true)));
 let motors: YachtTemplate[] | null = null;
 /** 0-2: motorówki kabinowe 6.5 / 8.5 / 10.5 m (ostatnia z flybridge), 3-4: łodzie otwarte 4.6 / 5.4 m. */
 export function motorTemplates() {
@@ -30,7 +32,7 @@ export function placeYachts(berths: Berth[], segs: Seg[], isWater: (x: number, z
   addBobbing(hullMat, { uTime }); addBobbing(detMat, { uTime });
   const yb = new Batcher();
   const all = [...templates, ...motorTemplates()];
-  all.forEach((t, i) => { yb.register('hull' + i, t.hull, hullMat); yb.register('det' + i, t.details, detMat); });
+  all.forEach((t, i) => { const lo = yachtLows()[i]; yb.register('hull' + i, t.hull, hullMat, true, lo?.hull); yb.register('det' + i, t.details, detMat, true, lo?.details); });
   const placed: { x: number; z: number; pts: [number, number][]; beam: number }[] = [];
   const rig: number[] = [];
   const pierHit = (x: number, z: number, clr: number) => segs.some((p) => segDist(x, z, p.a, p.b) < p.width / 2 + clr);

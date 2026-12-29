@@ -14,8 +14,7 @@ function setColor(g: THREE.BufferGeometry, c: THREE.ColorRepresentation) {
 export interface HullDims { L: number; B: number; free: number; draft: number }
 
 /** Kadłub z wręg: zwraca geometrię z kolorami (antyfouling / pas / burta). */
-export function hullGeometry({ L, B, free, draft }: HullDims) {
-  const NS = 22, NM = 9;
+export function hullGeometry({ L, B, free, draft }: HullDims, NS = 22, NM = 9) {
   const pos: number[] = [], col: number[] = [];
   const cAnti = new THREE.Color(0x5a1f22), cStripe = new THREE.Color(0x1e3550), cSide = new THREE.Color(0xffffff);
   const ring: THREE.Vector3[][] = [];
@@ -67,9 +66,10 @@ export function hullGeometry({ L, B, free, draft }: HullDims) {
 
 export interface YachtTemplate { L: number; hull: THREE.BufferGeometry; details: THREE.BufferGeometry; mastTop: THREE.Vector3; bow: THREE.Vector3; stern: THREE.Vector3; beam: number; sail?: boolean }
 
-export function yachtTemplate(L: number, coverColor = 0x1f3f66): YachtTemplate {
+/** lo: wersja na odległość (mniej wręg i boków, bez kosza dziobowego). */
+export function yachtTemplate(L: number, coverColor = 0x1f3f66, lo = false): YachtTemplate {
   const B = L * 0.33, free = 0.55 + L * 0.045, draft = 0.9 + L * 0.06;
-  const { hull, deck, sheerAt } = hullGeometry({ L, B, free, draft });
+  const { hull, deck, sheerAt } = hullGeometry({ L, B, free, draft }, lo ? 9 : 22, lo ? 3 : 9), K = lo ? 3 : 6;
   const parts: THREE.BufferGeometry[] = [];
   setColor(deck, 0xe9e6de); parts.push(deck);
   // nadbudówka
@@ -86,16 +86,16 @@ export function yachtTemplate(L: number, coverColor = 0x1f3f66): YachtTemplate {
   const rud = new THREE.BoxGeometry(0.06, draft * 0.6, L * 0.07).toNonIndexed(); rud.translate(0, -draft * 0.35, L * 0.4); setColor(rud, 0x2a2a2a); parts.push(rud);
   // maszt + bom + pokrowiec grota
   const mastH = L * 1.32 + 1.2, mastZ = -L * 0.12, deckY = sheerAt(0.55);
-  const mast = new THREE.CylinderGeometry(0.06, 0.08, mastH, 6).toNonIndexed(); mast.translate(0, deckY + mastH / 2, mastZ); setColor(mast, 0xc9ccd0); parts.push(mast);
+  const mast = new THREE.CylinderGeometry(0.06, 0.08, mastH, K).toNonIndexed(); mast.translate(0, deckY + mastH / 2, mastZ); setColor(mast, 0xc9ccd0); parts.push(mast);
   const boomL = L * 0.42, boomY = deckY + cabH + 0.75;
-  const boom = new THREE.CylinderGeometry(0.05, 0.05, boomL, 6).toNonIndexed(); boom.rotateX(Math.PI / 2); boom.translate(0, boomY, mastZ + boomL / 2); setColor(boom, 0xc9ccd0); parts.push(boom);
-  const cover = new THREE.CylinderGeometry(0.16, 0.13, boomL * 0.95, 8).toNonIndexed(); cover.rotateX(Math.PI / 2); cover.translate(0, boomY + 0.17, mastZ + boomL / 2); setColor(cover, coverColor); parts.push(cover);
+  const boom = new THREE.CylinderGeometry(0.05, 0.05, boomL, K).toNonIndexed(); boom.rotateX(Math.PI / 2); boom.translate(0, boomY, mastZ + boomL / 2); setColor(boom, 0xc9ccd0); parts.push(boom);
+  const cover = new THREE.CylinderGeometry(0.16, 0.13, boomL * 0.95, K + 1).toNonIndexed(); cover.rotateX(Math.PI / 2); cover.translate(0, boomY + 0.17, mastZ + boomL / 2); setColor(cover, coverColor); parts.push(cover);
   // relingi (kosz dziobowy) — uproszczony łuk
-  const pul = new THREE.TorusGeometry(B * 0.22, 0.02, 4, 10, Math.PI).toNonIndexed(); pul.rotateX(-Math.PI / 2); pul.translate(0, sheerAt(0.95) + 0.6, -L * 0.42); setColor(pul, 0xd6d9dc); parts.push(pul);
+  if (!lo) { const pul = new THREE.TorusGeometry(B * 0.22, 0.02, 4, 10, Math.PI).toNonIndexed(); pul.rotateX(-Math.PI / 2); pul.translate(0, sheerAt(0.95) + 0.6, -L * 0.42); setColor(pul, 0xd6d9dc); parts.push(pul); }
   // zrolowany fok na sztagu
   const bow = new THREE.Vector3(0, sheerAt(1) + 0.1, -L * 0.49), mastTop = new THREE.Vector3(0, deckY + mastH * 0.97, mastZ);
   const stay = mastTop.clone().sub(bow); const sl = stay.length();
-  const jib = new THREE.CylinderGeometry(0.05, 0.11, sl * 0.92, 6).toNonIndexed();
+  const jib = new THREE.CylinderGeometry(0.05, 0.11, sl * 0.92, K).toNonIndexed();
   jib.translate(0, sl * 0.46, 0);
   jib.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), stay.clone().normalize()));
   jib.translate(bow.x, bow.y, bow.z); setColor(jib, 0xeeeeea); parts.push(jib);

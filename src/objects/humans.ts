@@ -19,7 +19,7 @@ export function loadHumans(base: string): Promise<Proto[]> {
     g.scene.traverse((o) => {
       const m = o as THREE.Mesh;
       if (m.isMesh) {
-        m.castShadow = true; m.receiveShadow = true; m.frustumCulled = false;
+        m.castShadow = false; m.receiveShadow = true; m.frustumCulled = false;
         const mats = Array.isArray(m.material) ? m.material : [m.material];
         for (const mt of mats as THREE.MeshStandardMaterial[]) { mt.roughness = Math.max(0.55, mt.roughness ?? 0.8); mt.metalness = 0; }
       }
@@ -61,7 +61,7 @@ export const CROWD_SPOTS: { x: number; y: number; z: number; rot: number; kid: b
 export class Crowd {
   group = new THREE.Group();
   private items: { h: Human; x: number; y: number; z: number; t: number; mode: string }[] = [];
-  constructor(scene: THREE.Scene, base: string, private R = 180) {
+  constructor(scene: THREE.Scene, base: string, private R = 110) {
     this.group.name = 'ludzie';
     scene.add(this.group);
     loadHumans(base).then((P) => { this.P = P; }).catch((e) => console.warn('ludzie: brak modeli', e));

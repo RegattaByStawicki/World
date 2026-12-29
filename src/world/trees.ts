@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { Trees } from './forest';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 // Drzewa: dwa typy low-poly (liściaste / iglaste), InstancedMesh — jedna para draw calli na typ.
@@ -42,32 +43,14 @@ export function conifer() {
   return { trunk, crown };
 }
 
+/** Drzewa okolicy: trafiają do wspólnego lasu (forest.ts), ten sam model co w blokach. */
 export function buildTrees(points: [number, number, number][], heightAt: (x: number, z: number) => number, rng: () => number) {
-  const group = new THREE.Group();
-  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, flatShading: true });
-  const types = [deciduous(), conifer()];
-  const buckets: [number, number, number][][] = [[], []];
-  for (const p of points) buckets[rng() < 0.78 ? 0 : 1].push(p);
-  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), v = new THREE.Vector3();
-  const greens = [0x3e5a2c, 0x4b6a33, 0x355024, 0x5a7238, 0x2f4a2a];
-  const trunkMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 });
-  types.forEach((geo, ti) => {
-    const pts = buckets[ti];
-    const inst = new THREE.InstancedMesh(geo.crown, mat, pts.length);
-    const trunks = new THREE.InstancedMesh(geo.trunk, trunkMat, pts.length);
-    const col = new THREE.Color();
-    pts.forEach(([x, z, dens], i) => {
-      const h = (ti === 0 ? 8 : 10) + rng() * 8 * Math.min(1, dens + 0.2);
-      q.setFromAxisAngle(v.set(0, 1, 0), rng() * Math.PI * 2);
-      s.set(h * (0.62 + rng() * 0.25), h, h * (0.62 + rng() * 0.25));
-      m.compose(v.set(x, heightAt(x, z) - 0.2, z), q, s);
-      inst.setMatrixAt(i, m); trunks.setMatrixAt(i, m);
-      col.setHex(ti === 1 ? 0x2c4a30 : greens[Math.floor(rng() * greens.length)]).multiplyScalar(0.85 + rng() * 0.3);
-      inst.setColorAt(i, col);
-    });
-    inst.castShadow = true; inst.receiveShadow = true;
-    inst.computeBoundingSphere(); trunks.computeBoundingSphere(); trunks.castShadow = true;
-    group.add(inst, trunks);
-  });
-  return group;
+  const greens = [0x5c7a3a, 0x668241, 0x4f6d33, 0x748a45, 0x4a6636], m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), v = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0), col = new THREE.Color();
+  const out: number[][] = [[], []], cl: number[][] = [[], []];
+  for (const [x, z, dens] of points) {
+    const t = rng() < 0.8 ? 0 : 1, h = (t ? 10 : 8) + rng() * 8 * Math.min(1, dens + 0.2), w = h * (t ? 0.42 : 0.62) * (0.8 + rng() * 0.35);
+    m.compose(v.set(x, heightAt(x, z) - 0.2, z), q.setFromAxisAngle(up, rng() * Math.PI * 2), s.set(w, h, w)); out[t].push(...m.elements);
+    col.setHex(t ? 0x3f5f3a : greens[Math.floor(rng() * greens.length)]).multiplyScalar(0.85 + rng() * 0.3); cl[t].push(col.r, col.g, col.b);
+  }
+  return out.map((o, t) => new Trees(t, new Float32Array(o), new Float32Array(cl[t])));
 }

@@ -4,7 +4,7 @@ import * as THREE from 'three';
 // umieścić na hostingu z limitem liczby plików. Zwykły build tego nie używa (VITE_PACKED nieustawione).
 
 interface Index { packs: string[]; files: Record<string, [number, number, number]> }
-const KEEP = 14;                                   // tyle ostatnio używanych paczek trzymamy w pamięci (paczka 0 = wspólne podstawy, zawsze)
+const KEEP = matchMedia('(pointer: coarse)').matches ? 4 : 10;                                   // tyle ostatnio używanych paczek trzymamy w pamięci (paczka 0 = wspólne podstawy, zawsze)
 
 function decode(b64: string): ArrayBuffer {
   const native = (Uint8Array as unknown as { fromBase64?: (s: string) => Uint8Array }).fromBase64;
@@ -53,7 +53,7 @@ export async function initPacks(base: string) {
     if (/^(blob|data):/.test(u)) return u;
     const k = key(u), f = k ? ix.files[k] : undefined; if (!f) return u;
     const buf = ready.get(f[0]); if (!buf) return u;
-    let b = urls.get(k!); if (!b) { b = URL.createObjectURL(new Blob([new Uint8Array(buf, f[1], f[2])], { type: type(k!) })); urls.set(k!, b); }
+    let b = urls.get(k!); if (!b) { b = URL.createObjectURL(new Blob([new Uint8Array(buf, f[1], f[2])], { type: type(k!) })); urls.set(k!, b); const u0 = b; setTimeout(() => { URL.revokeObjectURL(u0); urls.delete(k!); }, 60000); }
     return b;
   });
 }

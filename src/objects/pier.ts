@@ -24,7 +24,7 @@ export function registerPierParts(b: Batcher) {
   b.register('float', new THREE.BoxGeometry(1, 1, 1), M.float);
   b.register('cleat', new THREE.BoxGeometry(1, 1, 1), M.steel, false);
   b.register('pedestal', new THREE.BoxGeometry(1, 1, 1), M.white);
-  b.register('buoy', new THREE.SphereGeometry(1, 10, 8), M.buoy);
+  b.register('buoy', new THREE.SphereGeometry(1, 7, 5), M.buoy);
   b.register('quay', new THREE.BoxGeometry(1, 1, 1), M.concrete);
   b.register('bollard', new THREE.CylinderGeometry(1, 1.15, 1, 10), M.float);
 }

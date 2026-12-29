@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { dataUrl } from '../core/loader';
 import { freeAfterUpload } from '../core/free';
-import { deciduous, conifer } from './trees';
+import { QUALITY } from '../core/geo';
+import { Trees } from './forest';
 
 // Mapa 3D „piksel po pikselu”: siatka terenu z NMPT (GUGiK, 1 m — dachy, korony drzew, nabrzeża, hałdy)
 // z ortofoto 0.25 m. Drzewo czwórkowe kafelków (L0 = 256 m co 1 m … L4 = 4096 m co 16 m), doczytywanych
@@ -12,24 +13,16 @@ interface Index { tile: number; n: number; levels: number; minLevel?: number; wa
 interface Node {
   l: number; i: number; j: number; key: string;
   state: 'idle' | 'loading' | 'ready' | 'failed';
-  mesh?: THREE.Mesh; heights?: Float32Array; used: number; prio: number;
+  mesh?: THREE.Mesh; heights?: Float32Array; used: number; prio: number; trees?: Trees[]; ix?: THREE.BufferAttribute[]
 }
 
-const SPLIT = 2.3;
-let TREE_GEO: { d: ReturnType<typeof deciduous>; c: ReturnType<typeof conifer> } | null = null;
+const SPLIT = QUALITY.mobile ? 1.1 : 1.7;
+const DARK = new THREE.Color(0.17, 0.27, 0.075);
 // styl malarski: zdjęcie lekko rozmyte (mipmapa), pastelowe kolory, zieleń w stronę miękkiej oliwkowej/turkusowej
 const STYLE_MAP = `
   vec4 sampledDiffuseColor = texture2D(map, vMapUv);
   diffuseColor *= sampledDiffuseColor;
 `;
-const CROWN = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, flatShading: false });
-// liście przepuszczają światło: lekka poświata koloru korony (pod słońce drzewa nie są czarne)
-CROWN.onBeforeCompile = (sh) => { sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += diffuseColor.rgb * 0.18;'); };
-CROWN.customProgramCacheKey = () => 'korona';
-const TREE_MAT = {
-  crown: CROWN,
-  trunk: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 }),
-};           // dzielimy węzeł, gdy kamera jest bliżej niż SPLIT × bok kafelka
 const MAX_LOADS = 6;
 
 /** Opcje osadzenia (beta REGATTY): seabed = płaskie dno zamiast płycizn z danych (np. -20). */
@@ -99,6 +92,19 @@ const WALL = /* glsl */`
       diffuseColor.rgb = mix(diffuseColor.rgb, st * (1.0 - 0.4 * jn), wallStone);
     }
   }`;
+
+// poza buildMesh: inaczej domknięcie materiału trzymałoby w pamięci wszystkie tablice kafelka
+function drop(this: THREE.BufferAttribute) { (this as any).array = null; }
+function tileMat(tex: THREE.Texture) {
+    const mat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.93, metalness: 0, side: THREE.FrontSide });
+    mat.onBeforeCompile = (sh) => {
+      sh.vertexShader = VERT + sh.vertexShader.replace('#include <worldpos_vertex>', `#include <worldpos_vertex>
+        vWPos = (modelMatrix * vec4(transformed, 1.0)).xyz; vWNorm = normalize(mat3(modelMatrix) * objectNormal); vWall = aWall;`);
+      sh.fragmentShader = FRAG + sh.fragmentShader.replace('#include <map_fragment>', STYLE_MAP + WALL);
+    };
+    mat.customProgramCacheKey = () => 'teren3d';
+    return mat;
+}
 
 export class Terrain3D {
   ready = false;
@@ -221,13 +227,13 @@ export class Terrain3D {
     };
     const top = this.index.levels - 1;
     for (const k of this.data.get(top)!) { const [i, j] = k.split('_').map(Number); visit(this.node(top, i, j)); }
-    for (const n of this.nodes.values()) if (n.mesh) n.mesh.visible = vis.has(n);
+    for (const n of this.nodes.values()) if (n.mesh) { const v = vis.has(n); n.mesh.visible = v; for (const t of n.trees ?? []) t.show(v); if (v) this.detail(n, p); }
     // kolejka: najbliższe najpierw
     want.sort((a, b) => a.prio - b.prio);
     for (const n of want) { if (this.loads >= MAX_LOADS) break; this.load(n); }
     // zwalnianie dawno nieużywanych szczegółowych kafelków
     let ready = 0; for (const n of this.nodes.values()) if (n.state === 'ready') ready++;
-    if (ready > 140) {
+    if (ready > (QUALITY.mobile ? 60 : 120)) {
       for (const n of this.nodes.values()) {
         if (n.l < this.index.levels - 2 && n.state === 'ready' && now - n.used > 8000) this.unload(n);
       }
@@ -245,10 +251,16 @@ export class Terrain3D {
     }
   }
 
+  /** Gęstość siatki kafelka i rzucanie cienia wg odległości. */
+  private detail(n: Node, p: THREE.Vector3) {
+    const d = this.dist(n, p) / Math.pow(2, Math.max(0, n.l)), k = d < (QUALITY.mobile ? 25 : 70) ? 0 : d < (QUALITY.mobile ? 120 : 260) ? 1 : 2, m = n.mesh!;
+    m.castShadow = n.l <= 0 && d < 110; if (n.ix && m.geometry.index !== n.ix[k]) m.geometry.setIndex(n.ix[k]);
+  }
+
   private unload(n: Node) {
     if (n.mesh) {
       this.group.remove(n.mesh); n.mesh.geometry.dispose();
-      n.mesh.children.forEach((c: any) => c.dispose?.());
+      for (const t of n.trees ?? []) t.dispose(); n.trees = undefined;
       const m = n.mesh.material as THREE.MeshStandardMaterial; m.map?.dispose(); m.dispose();
     }
     n.mesh = undefined; n.heights = undefined; n.state = 'idle';
@@ -275,7 +287,7 @@ export class Terrain3D {
       n.heights = H;
       n.mesh = this.buildMesh(n, H, C, tex);
       const trees = traw.byteLength >= 10 ? this.buildTrees(n, H, new Uint8Array(traw)) : [];
-      if (trees.length) n.mesh.add(...trees);
+      n.trees = trees; for (const t of trees) t.show(false);
       this.group.add(n.mesh);
       n.state = 'ready';
     } catch (e) {
@@ -285,14 +297,13 @@ export class Terrain3D {
 
   /** Drzewa z NMPT (korony): modele liściaste/iglaste, wysokość i szerokość z danych, kolor z ortofoto. */
   private buildTrees(n: Node, H: Float32Array, rec: Uint8Array) {
-    const T = TREE_GEO ?? (TREE_GEO = { d: deciduous(), c: conifer() });
     const N = this.index.n, s = this.size(n.l), step = s / (N - 1), x0 = n.i * s, z0 = n.j * s, unit = Math.pow(2, n.l) / 100;
     const cnt = Math.floor(rec.length / 10);
     const by: number[][] = [[], []];
     for (let k = 0; k < cnt; k++) by[rec[k * 10 + 6] ? 1 : 0].push(k);
     const dv = new DataView(rec.buffer, rec.byteOffset, rec.byteLength);
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), p = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0), col = new THREE.Color();
-    const out: THREE.Object3D[] = [];
+    const out: Trees[] = [];
     // fałszywe „drzewa” (jasne dachy, namioty, kontenery, krawędzie murów): korona musi być ciemna albo zielona
     for (const list of by) for (let i = list.length - 1; i >= 0; i--) {
       const o = list[i] * 10, r = rec[o + 7], g = rec[o + 8], b = rec[o + 9];
@@ -301,23 +312,18 @@ export class Terrain3D {
     }
     by.forEach((list, t) => {
       if (!list.length) return;
-      const geo = t ? T.c : T.d;
-      const crowns = new THREE.InstancedMesh(geo.crown, TREE_MAT.crown, list.length), trunks = new THREE.InstancedMesh(geo.trunk, TREE_MAT.trunk, list.length);
+      const M = new Float32Array(list.length * 16), C = new Float32Array(list.length * 3);
       list.forEach((k, i) => {
         const o = k * 10, lx = dv.getUint16(o, true) * unit, lz = dv.getUint16(o + 2, true) * unit;
         const h = rec[o + 4] / 4, r = rec[o + 5] / 10;
         const c = Math.min(N - 1, Math.round(lx / step)), rr = Math.min(N - 1, Math.round(lz / step));
-        const g = H[rr * N + c];
-        const w = (2 * r) / (t ? 0.6 : 0.68);
-        q.setFromAxisAngle(up, (k * 2.399) % (Math.PI * 2));
-        m.compose(p.set(x0 + lx, g - 0.15, z0 + lz), q, sc.set(w, h, w));
-        crowns.setMatrixAt(i, m); trunks.setMatrixAt(i, m);
-        // kolor korony z ortofoto (sRGB → liniowy), lekko rozjaśniony: na zdjęciu korona jest w cieniu własnym
-        col.setRGB(rec[o + 7] / 255, rec[o + 8] / 255, rec[o + 9] / 255, THREE.SRGBColorSpace).multiplyScalar(1.35);
-        crowns.setColorAt(i, col);
+        const w = 2.1 * r; q.setFromAxisAngle(up, (k * 2.399) % (Math.PI * 2));
+        m.compose(p.set(x0 + lx, H[rr * N + c] - 0.15, z0 + lz), q, sc.set(w, h, w)).toArray(M, i * 16);
+        // kolor korony z ortofoto (sRGB → liniowy), rozjaśniony: na zdjęciu korona jest w cieniu własnym
+        col.setRGB(rec[o + 7] / 255, rec[o + 8] / 255, rec[o + 9] / 255, THREE.SRGBColorSpace); const lum = 0.3 * col.r + 0.59 * col.g + 0.11 * col.b;
+        col.multiplyScalar(Math.min(4, 0.2 / Math.max(0.02, lum))).lerp(DARK, 0.35).toArray(C, i * 3);
       });
-      for (const im of [crowns, trunks]) { im.castShadow = n.l <= 0; im.receiveShadow = true; im.computeBoundingSphere(); }
-      out.push(crowns, trunks);
+      out.push(new Trees(t, M, C));
     });
     return out;
   }
@@ -356,7 +362,7 @@ export class Terrain3D {
       nor.set(nor.subarray(src * 3, src * 3 + 3), k * 3); uv.set(uv.subarray(src * 2, src * 2 + 2), k * 2); wall.set(wall.subarray(src * 4, src * 4 + 4), k * 4);
     });
     const idx: number[] = [];
-    const low = (k: number) => H[k] < -1.6, out = (k: number) => H[k] < -40;
+    const low = (k: number) => H[k] < -1, out = (k: number) => H[k] < -40;
     for (let r = 0; r < N - 1; r++) for (let c = 0; c < N - 1; c++) {
       const a = r * N + c, b = a + 1, d = a + N, e = d + 1;
       if ((low(a) && low(b) && low(d) && low(e)) || out(a) || out(b) || out(d) || out(e)) continue;
@@ -364,7 +370,7 @@ export class Terrain3D {
       // przekątna wzdłuż mniejszej różnicy wysokości (ostrzejsze krawędzie dachów)
       if (Math.abs(H[a] - H[e]) < Math.abs(H[b] - H[d])) idx.push(a, d, e, a, e, b); else idx.push(a, d, b, b, d, e);
     }
-    const E = edge.length;
+    const flat = idx.length, E = edge.length;
     for (let e = 0; e < E; e++) {
       const s0 = edge[e], s1 = edge[(e + 1) % E], k0 = V + e, k1 = V + (e + 1) % E;
       if (out(s0) || out(s1) || (low(s0) && low(s1))) continue;
@@ -378,16 +384,21 @@ export class Terrain3D {
     g.setAttribute('aWall', new THREE.BufferAttribute(wall, 4));
     g.setIndex(new THREE.Uint32BufferAttribute(idx, 1));
     g.computeBoundingSphere();
-    const mat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.93, metalness: 0, side: THREE.FrontSide });
-    mat.onBeforeCompile = (sh) => {
-      sh.vertexShader = VERT + sh.vertexShader.replace('#include <worldpos_vertex>', `#include <worldpos_vertex>
-        vWPos = (modelMatrix * vec4(transformed, 1.0)).xyz; vWNorm = normalize(mat3(modelMatrix) * objectNormal); vWall = aWall;`);
-      sh.fragmentShader = FRAG + sh.fragmentShader.replace('#include <map_fragment>', STYLE_MAP + WALL);
-    };
-    mat.customProgramCacheKey = () => 'teren3d';
+    const mat = tileMat(tex);
     const m = new THREE.Mesh(g, mat);
-    m.castShadow = n.l <= 1; m.receiveShadow = true;
+    // rzadsza siatka (co 2. i co 4. punkt) na tych samych wierzchołkach: dla kafelków dalej od kamery
+    const thin = (q: number) => {
+      const o: number[] = [];
+      for (let r = 0; r < N - 1; r += q) for (let c = 0; c < N - 1; c += q) {
+        const a = r * N + c, b = a + q, d = a + q * N, e = d + q; if ((low(a) && low(b) && low(d) && low(e)) || out(a) || out(b) || out(d) || out(e)) continue;
+        if (this.holes.length && this.inHole(x0 + (c + q / 2) * step, z0 + (r + q / 2) * step)) continue; o.push(a, d, b, b, d, e);
+      }
+      return new THREE.Uint32BufferAttribute([...o, ...idx.slice(flat)], 1);
+    };
+    n.ix = [g.index!, thin(2), thin(4)];
+    m.receiveShadow = true;
     m.name = 'teren3d:' + n.key;
+    for (const a of n.ix) a.onUpload(drop);
     freeAfterUpload(m, ['position', 'index']);      // pozycje zostają: klik na mapie (pickPoint)
     return m;
   }

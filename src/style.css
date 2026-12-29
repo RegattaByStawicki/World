@@ -126,3 +126,23 @@ body:has(.start) #hud .top, body:has(.start) #hint { visibility: hidden; }
 
 #btn-move.on { background: rgba(242,179,61,.6); }
 #walk-ui { position: absolute; inset: 0; pointer-events: none; }
+
+/* --- PLAYABLE-02: ster analogowy, podpowiedzi, prostszy ekran w Casual, panel diagnostyczny --- */
+.wheel { position: absolute; left: var(--l); bottom: var(--b); width: 208px; height: 74px; border-radius: 37px; background: var(--glass); pointer-events: auto; touch-action: none; user-select: none; -webkit-user-select: none; cursor: pointer; display: flex; align-items: center; justify-content: space-between; padding: 0 16px; font-size: 18px; }
+.wheel span { opacity: .7; pointer-events: none; } .wheel i { position: absolute; left: 50%; top: 14px; bottom: 14px; width: 2px; margin-left: -1px; background: rgba(255,255,255,.28); }
+.wheel b { position: absolute; left: 50%; top: 50%; width: 58px; height: 58px; border-radius: 50%; border: 6px solid var(--ink); background: linear-gradient(var(--ink), var(--ink)) center / 4px 100% no-repeat, linear-gradient(var(--ink), var(--ink)) center / 100% 4px no-repeat; transform: translate(-50%, -50%); pointer-events: none; }
+.wheel.on { background: rgba(242,179,61,.45); }
+.coach { position: absolute; left: 50%; top: max(76px, calc(env(safe-area-inset-top) + 68px)); transform: translateX(-50%); width: max-content; max-width: min(440px, calc(100vw - 420px)); padding: 12px 18px; border-radius: 14px; background: #f7f3e8; color: #14202a; font-size: 16px; line-height: 1.4; font-weight: 600; text-align: center; pointer-events: auto; cursor: pointer; }
+.simple .inst-grid > :nth-child(n+4), .simple .trim { display: none; }
+.simple .sail-inst { width: 208px; }
+.no-sheet .sail-pad.right, .simple #act-trim, .simple #act-course { display: none; }
+#sail-ui .sail-set .wide { margin-top: 6px; }
+#diag { position: fixed; right: max(10px, env(safe-area-inset-right)); bottom: 34px; z-index: 20; padding: 8px 10px; border-radius: 10px; background: rgba(4,12,18,.82); color: #d8e8f0; pointer-events: none; }
+#diag[hidden] { display: none; } #diag canvas { display: block; width: 240px; height: 48px; } #diag pre { margin: 6px 0 0; font: 12px/1.45 ui-monospace, Menlo, Consolas, monospace; white-space: pre-wrap; max-width: 380px; }
+@media (max-width: 860px) { .coach { max-width: 88vw; } }
+@media (max-width: 600px) {
+  .coach { top: auto; bottom: calc(var(--b) + 144px); width: 88vw; font-size: 15px; padding: 10px 14px; }
+  .wheel { width: 190px; } #diag { bottom: auto; top: 230px; left: 10px; right: auto; } #diag pre { font-size: 11px; }
+  .simple .sail-inst { width: 162px; } .simple .inst-grid { grid-template-columns: 1fr; } .simple .inst-grid > :nth-child(-n+2) { display: none; } .simple .inst-wind { margin-bottom: 6px; }
+}
+@media (max-height: 500px) { .coach { top: 10px; max-width: 40vw; font-size: 14px; } .wheel { height: 62px; width: 180px; } .wheel b { width: 48px; height: 48px; } }

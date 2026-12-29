@@ -34,22 +34,55 @@ export function buildTerrain(f: HeightField, ortho: THREE.Texture, holes: Extent
     pos.set([x, y, z], k * 3);
     uv.set([il / (W - 1), 1 - jl / (H - 1)], k * 2);
   }
-  const idx: number[] = [];
-  for (let j = 0; j < H - 1; j++) for (let i = 0; i < W - 1; i++) {
-    const a = j * W + i, b = a + 1, c = a + W, d = c + 1;
-    // pomijamy kwadraty całkowicie pod wodą (oszczędność trójkątów)
-    if (pos[a * 3 + 1] < -1.5 && pos[b * 3 + 1] < -1.5 && pos[c * 3 + 1] < -1.5 && pos[d * 3 + 1] < -1.5) continue;
-    idx.push(a, c, b, b, c, d);
-  }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
-  g.setIndex(idx.length > 65535 ? new THREE.Uint32BufferAttribute(idx, 1) : new THREE.Uint16BufferAttribute(idx, 1));
-  g.computeVertexNormals();
+  g.setAttribute('normal', new THREE.BufferAttribute(gridNormals(pos, W, H), 3));
   const mat = new THREE.MeshStandardMaterial({ map: ortho, roughness: 0.96, metalness: 0 });
-  const mesh = new THREE.Mesh(g, mat);
-  mesh.receiveShadow = true;
+  const mesh = new THREE.Mesh(g, mat); g.setDrawRange(0, 0);         // rysują tylko fragmenty (dzieci)
+  const parts: Part[] = [];
+  for (let j = 0; j < H - 1; j += CH) for (let i = 0; i < W - 1; i += CH) {
+    const m = new THREE.Mesh(new THREE.BufferGeometry(), mat); m.receiveShadow = true; m.visible = false; m.name = 'okolica'; m.matrixAutoUpdate = false;
+    for (const k of ['position', 'uv', 'normal']) m.geometry.setAttribute(k, g.getAttribute(k)); mesh.add(m);
+    parts.push({ m, i, j, step: 0, ver: -1, x: (pos[(j * W + i) * 3] + pos[(Math.min(H - 1, j + CH) * W + Math.min(W - 1, i + CH)) * 3]) / 2, z: (pos[(j * W + i) * 3 + 2] + pos[(Math.min(H - 1, j + CH) * W + Math.min(W - 1, i + CH)) * 3 + 2]) / 2 });
+  }
+  GRIDS.push({ mesh, W, H, parts });
   return mesh;
+}
+
+// Siatka terenu podzielona na fragmenty 48×48 oczek: rysowane tylko widoczne, w gęstości zależnej od odległości,
+// bez oczek leżących pod wodą (wcześniej dwie siatki okolicy miały razem ponad 1,2 mln trójkątów w każdej klatce).
+const CH = 48;
+interface Part { geo?: Record<number, THREE.BufferGeometry | null>; m: THREE.Mesh; i: number; j: number; step: number; ver: number; x: number; z: number }
+const GRIDS: { mesh: THREE.Mesh; W: number; H: number; parts: Part[] }[] = [];
+function gridNormals(p: Float32Array, W: number, H: number) {
+  const n = new Float32Array(p.length), y = (i: number, j: number) => p[(Math.min(H - 1, Math.max(0, j)) * W + Math.min(W - 1, Math.max(0, i))) * 3 + 1], dx = p[3] - p[0], dz = p[W * 3 + 2] - p[2];
+  for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) { const a = -(y(i + 1, j) - y(i - 1, j)) / (2 * dx), b = -(y(i, j + 1) - y(i, j - 1)) / (2 * dz), l = 1 / Math.hypot(a, 1, b), o = (j * W + i) * 3; n[o] = a * l; n[o + 1] = l; n[o + 2] = b * l; }
+  return n;
+}
+let lastT = 0;
+export function updateTerrain(cam: THREE.Vector3) {
+  const now = performance.now(); if (now - lastT < 200) return; const first = !lastT; lastT = now; let built = 0;
+  for (const g of GRIDS) {
+    if (!g.mesh.visible) continue;
+    const pos = g.mesh.geometry.getAttribute('position') as THREE.BufferAttribute, P = pos.array as Float32Array, { W, H } = g;
+    for (const c of g.parts) {
+      const d = Math.max(0, Math.hypot(c.x - cam.x, c.z - cam.z, Math.max(0, cam.y - 60)) - CH * 0.7 * Math.abs(P[3] - P[0])), step = d < 260 ? 1 : d < 900 ? 2 : d < 2600 ? 4 : 8;
+      if ((step === c.step && c.ver === pos.version) || (built > 10 && !first)) continue;
+      if (c.ver !== pos.version || !c.geo) c.geo = {};
+      if (step in c.geo) { const G = c.geo[step]; c.step = step; c.m.visible = !!G; if (G) c.m.geometry = G; continue; }
+      built++;
+      const ix: number[] = [], i1 = Math.min(W - 1, c.i + CH), j1 = Math.min(H - 1, c.j + CH);
+      for (let j = c.j; j < j1; j += step) for (let i = c.i; i < i1; i += step) {
+        const ib = Math.min(i1, i + step), jb = Math.min(j1, j + step), a = j * W + i, b = j * W + ib, e = jb * W + i, f = jb * W + ib;
+        if (P[a * 3 + 1] < -1 && P[b * 3 + 1] < -1 && P[e * 3 + 1] < -1 && P[f * 3 + 1] < -1) continue; ix.push(a, e, b, b, e, f);
+      }
+      c.step = step; c.ver = pos.version; c.m.visible = ix.length > 0; c.geo[step] = null; if (!ix.length) continue;
+      const G = new THREE.BufferGeometry(); for (const k of ['position', 'uv', 'normal']) G.setAttribute(k, g.mesh.geometry.getAttribute(k)); G.setIndex(new THREE.Uint32BufferAttribute(ix, 1));
+      const bx = new THREE.Box3(), v = new THREE.Vector3(); for (const k of ix) bx.expandByPoint(v.fromBufferAttribute(pos, k)); G.boundingBox = bx; G.boundingSphere = bx.getBoundingSphere(new THREE.Sphere());
+      c.geo[step] = G; c.m.geometry = G;
+    }
+  }
 }
 
 /** Daleki ląd poza zasięgiem danych (żeby horyzont nie kończył się w próżni). */

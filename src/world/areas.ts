@@ -10,7 +10,7 @@ import { withColliderTag, clearColliders } from '../sail/colliders';
 // Obszary portów ładowane na żądanie (gdy kamera się zbliża) i zwalniane, gdy są daleko.
 
 export interface AreaMeta extends Layer { name: string; title: string; tiles: number; motorShare?: number }
-interface Loaded { meta: AreaMeta; field: HeightField; group: THREE.Group; restore: (() => void)[]; used: number }
+interface Loaded { trees?: ReturnType<typeof buildTrees>; meta: AreaMeta; field: HeightField; group: THREE.Group; restore: (() => void)[]; used: number }
 
 export class AreaManager {
   private loaded = new Map<string, Loaded>();
@@ -92,7 +92,7 @@ export class AreaManager {
       const tr = ((data as any).trees as [number, number, number][]).filter(([x, z]) => this.ctx.heightAt(x, z) > 0.3 && !insideWaly(x, z) && !blds.some((pg) => pointInPoly(x, z, pg)))
         .slice(0, QUALITY.mobile ? 1200 : 3000);
       const tr2 = tr.filter(([x, z]) => !this.covers(x, z));
-      if (tr2.length) group.add(buildTrees(tr2, (x, z) => Math.max(this.ctx.heightAt(x, z), 0.5), this.ctx.rng));
+      if (tr2.length) entry.trees = buildTrees(tr2, (x, z) => Math.max(this.ctx.heightAt(x, z), 0.5), this.ctx.rng);
       this.scene.add(group);
       this.onZone(meta.name, true);
       console.info(`obszar ${meta.name}:`, port.piers, 'odcinków pomostów,', port.yachts, 'jachtów,', port.buildings, 'budynków');
@@ -105,8 +105,9 @@ export class AreaManager {
     while (this.loaded.size > this.maxLoaded) {
       const old = [...this.loaded.values()].filter((l) => l.meta.name !== keep).sort((a, b) => a.used - b.used)[0];
       if (!old) break;
-      this.scene.remove(old.group);
+      this.scene.remove(old.group); old.trees?.forEach((t) => t.dispose());
       old.group.traverse((o: any) => {
+        for (const f of o.userData?.free ?? []) f();
         o.geometry?.dispose?.();
         for (const m of [].concat(o.material ?? [])) { (m as any).map?.dispose?.(); (m as any).dispose?.(); }
       });

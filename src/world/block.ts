@@ -2,6 +2,10 @@ import * as THREE from 'three';
 import { Geo } from '../scenes/hero';
 import { CROWD_SPOTS } from '../objects/humans';
 import { freeAfterUpload } from '../core/free';
+import { QUALITY } from '../core/geo';
+import { Trees, setTreeSpec } from './forest';
+import { toField } from '../render/field';
+import { splitCells } from '../render/cells';
 import { MAP_OPT } from './terrain3d';
 
 // „Kwadraty” zrobione od zera w stylu gry (scripts/prep_block.py → public/data/blocks/<nazwa>/):
@@ -544,7 +548,7 @@ function buildBuildings(list: Bld[], env: THREE.Texture | null, roofTex: THREE.T
   M.roof.customProgramCacheKey = () => 'blok-dach';
   const g = new THREE.Group(); g.name = 'blok-budynki';
   const add = (geo: THREE.BufferGeometry, m: THREE.Material, sh = true) => { if (!geo.getAttribute('position')?.count) return; const me = new THREE.Mesh(geo, m); me.castShadow = sh; me.receiveShadow = true; g.add(me); };
-  if (mode !== 'detail') { add(walls.buildWall(), M.wall); add(roofs.buildRoof(), M.roof); }
+  if (mode !== 'detail') { add(walls.buildWall(), M.wall); add(roofs.buildRoof(), M.roof); g.children.forEach((o) => o.layers.enable(1)); }
   if (mode !== 'shell') { add(trim.build(), M.trim); add(glass.build(), M.glass, false); add(dark.build(), M.dark); }
   return g;
 }
@@ -590,7 +594,7 @@ function leafTex() {
   return (leafTexCache = t);
 }
 /** Drzewo z kart liści jak w grach: pień + gałęzie + ~40 kart na bryle korony. Skala: wys. 1, szer. 1. */
-function cardTreeGeo(conifer: boolean, seed: number) {
+function cardTreeGeo(conifer: boolean, seed: number, cards0?: number) {
   let s = seed; const r = () => ((s = (s * 16807) % 2147483647) / 2147483647);
   const P: number[] = [], N: number[] = [], U: number[] = [], A: number[] = [];
   const parts: THREE.BufferGeometry[] = [];
@@ -601,7 +605,7 @@ function cardTreeGeo(conifer: boolean, seed: number) {
   trunk.setAttribute('aLeaf', new THREE.Float32BufferAttribute(new Array(tu).fill(0), 1));
   parts.push(trunk);
   const cy = conifer ? 0.52 : 0.66, ry = conifer ? 0.46 : 0.33, rx = conifer ? 0.3 : 0.45;
-  const n = conifer ? 46 : 42;
+  const n = cards0 ?? (conifer ? 46 : 42), big = cards0 ? 1.55 : 1;
   const up = new THREE.Vector3(), a1 = new THREE.Vector3(), a2 = new THREE.Vector3(), nrm = new THREE.Vector3(), ctr = new THREE.Vector3();
   for (let k = 0; k < n; k++) {
     const t = r() * 6.283, u = r() * 2 - 1, rr = 0.55 + 0.45 * Math.cbrt(r());
@@ -616,7 +620,7 @@ function cardTreeGeo(conifer: boolean, seed: number) {
     up.crossVectors(nrm, a1).normalize();
     const rot = (r() - 0.5) * 1.6, cs = Math.cos(rot), sn = Math.sin(rot);
     a2.copy(a1).multiplyScalar(cs).addScaledVector(up, sn); up.multiplyScalar(cs).addScaledVector(a1, -sn); a1.copy(a2);
-    const hs = (conifer ? 0.16 : 0.2) * (0.8 + r() * 0.5);
+    const hs = (conifer ? 0.16 : 0.2) * (0.8 + r() * 0.5) * big;
     const c = [[-1, -1, 0, 0], [1, -1, 1, 0], [1, 1, 1, 1], [-1, -1, 0, 0], [1, 1, 1, 1], [-1, 1, 0, 1]];
     for (const [i, j, uu, vv] of c) {
       P.push(px + (a1.x * i + up.x * j) * hs, py + (a1.y * i + up.y * j) * hs, pz + (a1.z * i + up.z * j) * hs);
@@ -648,7 +652,7 @@ function glassMat(env: THREE.Texture | null) {
   m.customProgramCacheKey = () => 'blok-szyba';
   return m;
 }
-function buildTreesBlock(data: Float32Array, n: number, heightAt: (x: number, z: number) => number) {
+function treeMat() {
   const mat = new THREE.MeshStandardMaterial({ vertexColors: false, roughness: 0.9, map: leafTex(), alphaTest: 0.45, side: THREE.DoubleSide });
   mat.onBeforeCompile = (sh) => {
     sh.vertexShader = 'attribute float aLeaf;\nvarying float vLeaf; varying vec3 vTW;\n' + sh.vertexShader
@@ -656,35 +660,34 @@ function buildTreesBlock(data: Float32Array, n: number, heightAt: (x: number, z:
       .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\n vTW = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;');
     sh.fragmentShader = TREE_LEAF_F + sh.fragmentShader
       .replace('#include <color_fragment>', '#include <color_fragment>\n if (vLeaf > 0.5) { float lv = bn(vTW.xz * 2.7 + vTW.y * 1.9) * 0.6 + bn(vTW.xy * 6.0 + vTW.z * 5.0) * 0.4; diffuseColor.rgb *= 0.62 + 0.62 * lv; }')
-      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += diffuseColor.rgb * 0.2 * vLeaf;');
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += diffuseColor.rgb * 0.34 * vLeaf;');
   };
   mat.customProgramCacheKey = () => 'blok-drzewo-karty';
-  const geos = [cardTreeGeo(false, 7), cardTreeGeo(true, 3)];
-  const lists: number[][] = [[], []];
+  return mat;
+}
+setTreeSpec({ geo: cardTreeGeo, mat: treeMat() });
+/** Drzewa bloku trafiają do wspólnego lasu (forest.ts: poziomy szczegółowości, tylko widoczne komórki). */
+function buildTreesBlock(data: Float32Array, n: number, heightAt: (x: number, z: number) => number): Trees[] {
+  const lists: number[][] = [[], []], out: Trees[] = [];
   for (let i = 0; i < n; i++) lists[data[i * 8 + 4] > 0.5 ? 1 : 0].push(i);
-  const g = new THREE.Group(); g.name = 'blok-drzewa';
-  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), cl = new THREE.Color();
+  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), cl = new THREE.Color(), dk = new THREE.Color(0.17, 0.27, 0.075);
   lists.forEach((list, t) => {
     if (!list.length) return;
-    const im = new THREE.InstancedMesh(geos[t], mat, list.length);
+    const M = new Float32Array(list.length * 16), C = new Float32Array(list.length * 3);
     list.forEach((i, k) => {
       const x = data[i * 8], z = data[i * 8 + 1], h = Math.max(3, data[i * 8 + 2]), r = Math.max(1.4, data[i * 8 + 3]);
       const y = heightAt(x, z) - 0.1;
       e.set(0, (x * 7.31 + z * 3.17) % (Math.PI * 2), 0); q.setFromEuler(e);
       const wr = t ? Math.max(r * 2.1, h * 0.3) : Math.min(r * 2.2 + 0.6, Math.max(r * 2.0, h * 0.42));
-      m4.compose(new THREE.Vector3(x, y, z), q, new THREE.Vector3(wr, h, wr));
-      im.setMatrixAt(k, m4);
+      m4.compose(new THREE.Vector3(x, y, z), q, new THREE.Vector3(wr, h, wr)).toArray(M, k * 16);
       // kolor z ortofoto (sRGB) → wzmocniony, żeby nie było czarnych drzew
       cl.setRGB(data[i * 8 + 5] / 255, data[i * 8 + 6] / 255, data[i * 8 + 7] / 255, THREE.SRGBColorSpace);
       const lum = 0.3 * cl.r + 0.59 * cl.g + 0.11 * cl.b;
-      cl.multiplyScalar(Math.min(3.2, 0.16 / Math.max(0.02, lum))).lerp(new THREE.Color(0.14, 0.26, 0.07), 0.3);
-      im.setColorAt(k, cl);
+      cl.multiplyScalar(Math.min(4, 0.2 / Math.max(0.02, lum))).lerp(dk, 0.35).toArray(C, k * 3);
     });
-    im.castShadow = true; im.receiveShadow = true;
-    im.computeBoundingSphere();
-    g.add(im);
+    out.push(new Trees(t, M, C));
   });
-  return g;
+  return out;
 }
 
 // ===================== drogi, nabrzeża =====================
@@ -995,7 +998,7 @@ export class Block {
   meta!: BlockMeta;
   private H!: Float32Array;
   private gn = 0;
-  private chunks: { mesh: THREE.Mesh | null; far: THREE.Mesh | null; cx: number; cz: number; i: number; j: number; mat: THREE.MeshStandardMaterial | null; lo: THREE.Texture | null; hi: THREE.Texture | null; hiLoading: boolean; hiFail?: number; tPhoto: { value: THREE.Texture | null } }[] = [];
+  private chunks: { lod: Record<number, THREE.Mesh | undefined>; cx: number; cz: number; i: number; j: number; mat: THREE.MeshStandardMaterial | null; lo: THREE.Texture | null; hi: THREE.Texture | null; hiLoading: boolean; hiFail?: number; tPhoto: { value: THREE.Texture | null } }[] = [];
   private aniso = 8; private url = (f: string) => f; private photo = false;
   /** Wyposażenie Centrum Żeglarskiego (docs/centrum-gta.md, krok 4): latarnie, ławki, kosze na promenadzie,
    *  łodzie na kozłach na placu przy TSUNAMI, krzaki przy budynkach. */
@@ -1077,10 +1080,11 @@ export class Block {
         }
       }
     }
-    if (bush.length) { const bg = buildTreesBlock(new Float32Array(bush), bush.length / 8, H); bg.name = 'centrum-krzaki'; this.group.add(bg); }
+    if (bush.length) this.trees.push(...buildTreesBlock(new Float32Array(bush), bush.length / 8, H));
   }
   /** Zwolnienie pamięci (geometrie, tekstury poza wspólną tablicą GTA). Obiekt nie nadaje się potem do ponownego użycia. */
   dispose() {
+    for (const t of this.trees) t.dispose(); for (const f of this.fields) f(); this.trees = []; this.fields = [];
     this.group.parent?.remove(this.group);
     this.group.traverse((o) => {
       const m = o as THREE.Mesh;
@@ -1107,6 +1111,7 @@ export class Block {
       }
     }
   }
+  private trees: Trees[] = []; private fields: (() => void)[] = [];
   private gtaZone: number[] | null = null; private gtaShore: number[][][] | null = null; private gtaCurbs: number[][][] = []; private gtaCls: ((x: number, z: number) => number) | null = null;
   private mat!: THREE.MeshStandardMaterial;
   private ids: Uint8Array | null = null; private tintPx: Uint8ClampedArray | null = null;
@@ -1149,7 +1154,7 @@ export class Block {
     // fragmenty gruntu 128 m (blisko co 1 m, daleko co 4 m)
     const C = 128, nc = Math.round(size / C);
     this.aniso = aniso; this.url = url; this.photo = !!this.meta.photo;
-    for (let j = 0; j < nc; j++) for (let i = 0; i < nc; i++) this.chunks.push({ mesh: null, far: null, cx: x0 + (i + 0.5) * C, cz: z0 + (j + 0.5) * C, i, j, mat: null, lo: null, hi: null, hiLoading: false, tPhoto: { value: null } });
+    for (let j = 0; j < nc; j++) for (let i = 0; i < nc; i++) this.chunks.push({ lod: {}, cx: x0 + (i + 0.5) * C, cz: z0 + (j + 0.5) * C, i, j, mat: null, lo: null, hi: null, hiLoading: false, tPhoto: { value: null } });
     // strefa „GTA”: własne materiały, bez zdjęcia i bez wygenerowanych budynków/aut/łodzi
     let gtaU: Record<string, { value: unknown }> | null = null;
     const gj = await fetch(url('gta.json')).then((r) => (r.ok ? r.json() : null)).catch(() => null) as { zone: number[]; step: number; shore: number[][][]; curbs?: number[][][]; layers: string[] } | null;
@@ -1224,8 +1229,9 @@ export class Block {
     this.group.add(buildWallSigns(this.meta.buildings));
     this.group.add(buildTerraces(this.meta.buildings));
     const td = new Float32Array(await inflate64(this.meta.trees));
-    this.group.add(buildTreesBlock(td, this.meta.ntrees, (x, z) => this.heightAt(x, z) ?? 0));
-    this.group.add(buildRoads(this.meta.roads, (x, z) => this.heightAt(x, z) ?? 0, this.photo));
+    this.trees.push(...buildTreesBlock(td, this.meta.ntrees, (x, z) => this.heightAt(x, z) ?? 0));
+    const rd = buildRoads(this.meta.roads, (x, z) => this.heightAt(x, z) ?? 0, this.photo); for (const m of [...rd.children]) if ((m as THREE.Mesh).isMesh) splitCells(m as THREE.Mesh, 160, 330);
+    this.group.add(rd);
     if (this.gtaShore && this.gtaCls) {
       // nabrzeże betonowe tam, gdzie od lądu jest utwardzona nawierzchnia
       const q: [number, number, number][][] = [];
@@ -1255,11 +1261,14 @@ export class Block {
       }
       if (list.length) {
         const m = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial({ color: col('#b9b6ae'), roughness: 0.85 }), list.length);
-        list.forEach((mx, k) => m.setMatrixAt(k, mx)); m.computeBoundingSphere(); m.name = 'gta-krawezniki'; m.receiveShadow = true; this.group.add(m);
+        list.forEach((mx, k) => m.setMatrixAt(k, mx)); m.computeBoundingSphere(); m.name = 'gta-krawezniki'; this.fields.push(toField('krawezniki', m, 75));
       }
     }
+    for (const q of this.group.children.filter((o) => o.name === 'blok-nabrzeza')) for (const m of [...q.children]) if ((m as THREE.Mesh).isMesh) { m.layers.enable(1); splitCells(m as THREE.Mesh, 200, 900); }
     this.addCentrumProps();
-    this.group.add(buildLandStuff(this.meta, (x, z) => this.heightAt(x, z) ?? 0));
+    const ls = buildLandStuff(this.meta, (x, z) => this.heightAt(x, z) ?? 0);
+    ls.children.filter((o) => (o as THREE.InstancedMesh).isInstancedMesh).forEach((o, k) => this.fields.push(toField('lad-' + ls.children.length + '-' + k, o as THREE.InstancedMesh, 420, { shadow: true, mirror: true, cell: 80 })));
+    this.group.add(ls);
     // piksele map materiałów i koloru (do rozsiewania kępek trawy)
     const px = (img: HTMLImageElement | ImageBitmap) => { const c = document.createElement('canvas'); c.width = img.width; c.height = img.height; const x = c.getContext('2d', { willReadFrequently: true })!; x.drawImage(img, 0, 0); return x.getImageData(0, 0, img.width, img.height).data; };
     const md = px(tMat.image as HTMLImageElement); this.ids = new Uint8Array(md.length / 4); for (let i = 0; i < this.ids.length; i++) this.ids[i] = md[i * 4];
@@ -1277,27 +1286,32 @@ export class Block {
     freeAfterUpload(this.group);
   }
 
-  private chunkMesh(i: number, j: number, step: number) {
-    const [x0, z0] = this.meta.bounds, C = 128, n = this.gn, s0 = this.meta.groundStep;
-    const k = step / s0, m = Math.round(C / step) + 1;
+  private super: THREE.Mesh[] = [];
+  private chunkMesh(i: number, j: number, step: number, C = 128) {
+    const [x0, z0] = this.meta.bounds, n = this.gn, s0 = this.meta.groundStep;
+    // zewnętrzny pierścień = fartuch w dół (zakrywa szczeliny między gęstościami); oczka całe pod wodą pomijamy
+    const k = step / s0, m = Math.round(C / step) + 3;
     const pos = new Float32Array(m * m * 3), nor = new Float32Array(m * m * 3);
     const at = (c: number, r: number) => this.H[Math.min(n - 1, r) * n + Math.min(n - 1, c)];
     const c0 = Math.round((i * C) / s0), r0 = Math.round((j * C) / s0);
     for (let r = 0; r < m; r++) for (let c = 0; c < m; c++) {
-      const gc = c0 + c * k, gr = r0 + r * k, o = (r * m + c) * 3;
-      pos[o] = x0 + gc * s0; pos[o + 1] = at(gc, gr); pos[o + 2] = z0 + gr * s0;
+      const rim = r === 0 || c === 0 || r === m - 1 || c === m - 1;
+      const gc = c0 + Math.min(m - 3, Math.max(0, c - 1)) * k, gr = r0 + Math.min(m - 3, Math.max(0, r - 1)) * k, o = (r * m + c) * 3;
+      pos[o] = x0 + gc * s0; pos[o + 1] = at(gc, gr) - (rim ? 0.6 + step * 0.2 : 0); pos[o + 2] = z0 + gr * s0;
       const dx = (at(Math.min(n - 1, gc + 1), gr) - at(Math.max(0, gc - 1), gr)) / (2 * s0), dz = (at(gc, Math.min(n - 1, gr + 1)) - at(gc, Math.max(0, gr - 1))) / (2 * s0);
       const l = Math.hypot(dx, 1, dz); nor[o] = -dx / l; nor[o + 1] = 1 / l; nor[o + 2] = -dz / l;
     }
-    const idx = new Uint32Array((m - 1) * (m - 1) * 6); let t = 0;
+    const all = new Uint32Array((m - 1) * (m - 1) * 6); let t = 0;
     for (let r = 0; r < m - 1; r++) for (let c = 0; c < m - 1; c++) {
       const a = r * m + c, b = a + 1, d = a + m, e = d + 1;
-      idx[t++] = a; idx[t++] = d; idx[t++] = b; idx[t++] = b; idx[t++] = d; idx[t++] = e;
+      if (pos[a * 3 + 1] < -1 && pos[b * 3 + 1] < -1 && pos[d * 3 + 1] < -1 && pos[e * 3 + 1] < -1) continue;
+      all[t++] = a; all[t++] = d; all[t++] = b; all[t++] = b; all[t++] = d; all[t++] = e;
     }
+    const idx = all.slice(0, t);
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); g.setIndex(new THREE.BufferAttribute(idx, 1));
     g.computeBoundingSphere();
-    const ch = this.chunks.find((c) => c.i === i && c.j === j);
+    const ch = C === 128 ? this.chunks.find((c) => c.i === i && c.j === j) : undefined;
     const me = new THREE.Mesh(g, ch?.mat ?? this.mat); me.receiveShadow = true; me.name = `blok-grunt-${i}-${j}-${step}`;
     freeAfterUpload(me);
     this.group.add(me);
@@ -1344,11 +1358,20 @@ export class Block {
         this.grass.visible = true;
       } else this.grass.visible = false;
     }
+    // daleko: jedna rzadka siatka na 4×4 fragmenty zamiast szesnastu (mniej poleceń rysowania)
+    const C4 = 512, [bx0, bz0, bx1] = this.meta.bounds, n4 = Math.ceil((bx1 - bx0) / C4), far4 = new Uint8Array(n4 * n4);
+    for (let b = 0; b < n4; b++) for (let a = 0; a < n4; a++) {
+      const x0 = bx0 + a * C4, z0 = bz0 + b * C4, dd = Math.hypot(Math.max(x0 - cam.x, 0, cam.x - x0 - C4), Math.max(z0 - cam.z, 0, cam.z - z0 - C4)), k = b * n4 + a, on = dd > 620 + cam.y;
+      if (on && !this.super[k]) this.super[k] = this.chunkMesh(a, b, 8, C4);
+      if (this.super[k]) this.super[k].visible = on; far4[k] = on ? 1 : 0;
+    }
+    let built = this.chunks.some((c) => c.lod[8] || c.lod[4]) ? 0 : -1e9;
     for (const ch of this.chunks) {
       const d = Math.hypot(cam.x - ch.cx, cam.z - ch.cz) - 90;
-      const near = d < 380 + cam.y;
-      if (near) { ch.mesh ??= this.chunkMesh(ch.i, ch.j, 1); }
-      else { ch.far ??= this.chunkMesh(ch.i, ch.j, 4); }
+      const step = d < (QUALITY.mobile ? -40 : 0) + cam.y * 0.5 ? 1 : d < 230 + cam.y ? 2 : d < 800 ? 4 : 8;
+      if (far4[Math.floor(ch.j / 4) * n4 + Math.floor(ch.i / 4)]) { for (const k of [1, 2, 4, 8]) if (ch.lod[k]) ch.lod[k]!.visible = false; continue; }
+      if (!ch.lod[step] && built++ < 6) ch.lod[step] = this.chunkMesh(ch.i, ch.j, step);
+      const show = ch.lod[step] ? step : [8, 4, 2, 1].find((k) => ch.lod[k]) ?? 0;
       if (this.photo) {
         // zdjęcie 0.125 m do ~260 m od kamery, dalej 0.5 m
         const hiNear = d < 170 + cam.y * 0.8;
@@ -1360,8 +1383,8 @@ export class Block {
         if (ch.hi && d > 320 + cam.y) { ch.hi.dispose(); ch.hi = null; }
         ch.tPhoto.value = hiNear && ch.hi ? ch.hi : ch.lo;
       }
-      if (ch.mesh) ch.mesh.visible = near;
-      if (ch.far) ch.far.visible = !near || !ch.mesh;
+      for (const k of [1, 2, 4, 8]) if (ch.lod[k]) ch.lod[k]!.visible = k === show;
+      if (ch.lod[1] && d > 260) { this.group.remove(ch.lod[1]); ch.lod[1].geometry.dispose(); ch.lod[1] = undefined; }
     }
   }
 }
