@@ -62,7 +62,7 @@ export class PlayerYacht {
 
   /** Zastępuje prosty model po wczytaniu; przy błędzie zostaje stary jacht. */
   async load(heel: THREE.Group) {
-    const tl = new THREE.TextureLoader(), tex = async (f: string, flip = true) => { const t = await tl.loadAsync(dataUrl('yacht/' + f)); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; t.flipY = flip; t.needsUpdate = true; return t; };
+    const tl = new THREE.TextureLoader(), tex = async (f: string, flip = true) => { const r = await fetch(dataUrl('yacht/' + f)); if (!r.ok) throw new Error('jacht: ' + f); const u = URL.createObjectURL(await r.blob()), t = await tl.loadAsync(u); URL.revokeObjectURL(u); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; t.flipY = flip; t.needsUpdate = true; return t; };
     const [meta, bin, tMain, tJib, tTeak] = await Promise.all([fetch(dataUrl('yacht/yacht.json')).then((r) => r.json() as Promise<Meta>), fetch(dataUrl('yacht/yacht.bin')).then((r) => { if (!r.ok) throw new Error('jacht'); return r.arrayBuffer(); }), tex('main.webp'), tex('jib.webp'), tex('teak.webp', false)]);
     tTeak.wrapS = tTeak.wrapT = THREE.RepeatWrapping;
     const geo = (l: Lod) => {
