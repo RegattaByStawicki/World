@@ -13,6 +13,7 @@ fs.rmSync(OUT + 'data', { recursive: true, force: true }); fs.mkdirSync(OUT + 'p
 
 const groups = new Map(); const add = (g, f, data) => { if (!groups.has(g)) groups.set(g, []); groups.get(g).push([f, data ?? fs.readFileSync(D + f)]); };
 const hits = (b, x0, z0, s) => x0 < b[2] && x0 + s > b[0] && z0 < b[3] && z0 + s > b[1];
+for (const f of fs.readdirSync(D + 'tex')) add('t_top', 'tex/' + f);
 // teren 3D
 const ix = JSON.parse(fs.readFileSync(D + 't3d/index.json')), T = ix.tile, coarse = new Set();
 const has = (l) => new Set((ix.tiles[l] ?? []).map((k) => k.join('_')));
@@ -32,17 +33,19 @@ const walk = (d) => fs.readdirSync(D + d, { withFileTypes: true }).flatMap((e) =
 for (const b of BLOCKS) for (const f of walk('blocks/' + b)) if (!f.includes('/hi/')) add('b_' + b, f);
 add('t_top', 'blocks/index.json', Buffer.from(JSON.stringify(JSON.parse(fs.readFileSync(D + 'blocks/index.json')).filter((b) => BLOCKS.includes(b.name)))));
 for (const f of walk('reeds')) add('reeds', f);
-for (const f of walk('city')) { const m = f.match(/t_(-?\d+)_(-?\d+)/); add(m ? `c_${Math.floor(m[1] / 4)}_${Math.floor(m[2] / 4)}` : 't_top', f); }
+for (const f of walk('city')) { const m = f.match(/t_(-?\d+)_(-?\d+)/); add(m ? `c_${Math.floor(m[1] / 8)}_${Math.floor(m[2] / 8)}` : 't_top', f); }
 add('t_top', 't3d/bridges.json');
+for (const a of fs.readdirSync(D + 'areas')) for (const f of walk('areas/' + a)) add('a_' + a, f);
+for (const f of walk('chars')) add('chars', f);
+for (const e of fs.readdirSync(D, { withFileTypes: true })) if (e.isFile()) add('base', e.name);
+const HEAD = Buffer.from('RGPACK01');               // własny nagłówek: paczka zaczynająca się od JPEG bywa brana za obraz
 const index = { packs: [], files: {} }; let total = 0, max = 0;
 for (const [g, list] of groups) {
-  let off = 0; const n = index.packs.push(g.replace(/-/g, 'm') + '.bin') - 1;
+  let off = HEAD.length; const n = index.packs.push(g.replace(/-/g, 'm') + '.bin') - 1;
   for (const [f, d] of list) { index.files[f] = [n, off, d.length]; off += d.length; }
-  fs.writeFileSync(OUT + 'packs/' + index.packs[n], Buffer.concat(list.map((x) => x[1]))); total += off; max = Math.max(max, off);
+  fs.writeFileSync(OUT + 'packs/' + index.packs[n], Buffer.concat([HEAD, ...list.map((x) => x[1])])); total += off; max = Math.max(max, off);
 }
 fs.writeFileSync(OUT + 'packs/index.json', JSON.stringify(index));
-// reszta bez zmian
-for (const e of fs.readdirSync(D)) if (!['t3d', 'blocks', 'reeds', 'city'].includes(e)) fs.cpSync(D + e, OUT + 'data/' + e, { recursive: true });
 let html = fs.readFileSync(OUT + 'index.html', 'utf8');
 html = html.replace(/ crossorigin/g, '').replace(/<title>.*?<\/title>/, `<title>Regatta PLAYABLE-01</title>
   <meta name="claude:search" content="Przeglądarkowa gra żeglarska 3D: jacht na jeziorze Dąbie w Szczecinie w skali 1:1. Gracz steruje, ustawia szoty, robi zwroty i zmienia kamery. Wersja testowa z asystami Casual, Sport i Pro. Sailing simulator, symulator żeglarski.">`);

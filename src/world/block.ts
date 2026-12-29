@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { Geo } from '../scenes/hero';
 import { CROWD_SPOTS } from '../objects/humans';
+import { freeAfterUpload } from '../core/free';
 import { MAP_OPT } from './terrain3d';
 
 // „Kwadraty” zrobione od zera w stylu gry (scripts/prep_block.py → public/data/blocks/<nazwa>/):
@@ -1086,7 +1087,10 @@ export class Block {
       if (m.geometry) m.geometry.dispose();
       const mats = m.material ? (Array.isArray(m.material) ? m.material : [m.material]) : [];
       for (const mt of mats) mt.dispose();
+      if ((m as any).isInstancedMesh) (o as THREE.InstancedMesh).dispose();
     });
+    for (const ch of this.chunks) { ch.lo?.dispose(); ch.hi?.dispose(); }
+    this.bRoofTex?.dispose();
     this.dCells.clear();
   }
   private dCells = new Map<string, { cx: number; cz: number; list: Bld[]; g: THREE.Group | null }>();
@@ -1164,7 +1168,7 @@ export class Block {
       const tG = new THREE.DataTexture(gd, GW, GH, THREE.RedFormat, THREE.UnsignedByteType);
       tG.magFilter = tG.minFilter = THREE.NearestFilter; tG.generateMipmaps = false; tG.colorSpace = THREE.NoColorSpace; tG.needsUpdate = true;
       const tL = await (gtaLayers ??= (async () => {
-      const imgs = await Promise.all(gj.layers.map((n) => new Promise<HTMLImageElement>((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = rej; im.src = url(`../../tex/gta_${n}.jpg`); })));
+      const imgs = await Promise.all(gj.layers.map((n) => new Promise<HTMLImageElement>((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = rej; im.src = THREE.DefaultLoadingManager.resolveURL(url(`../../tex/gta_${n}.jpg`)); })));
       const TS = 1024, cv = document.createElement('canvas'); cv.width = cv.height = TS; const cx = cv.getContext('2d', { willReadFrequently: true })!;
       const data = new Uint8Array(TS * TS * 4 * imgs.length);
       imgs.forEach((im, k) => { cx.drawImage(im, 0, 0, TS, TS); data.set(cx.getImageData(0, 0, TS, TS).data, k * TS * TS * 4); });
@@ -1242,13 +1246,17 @@ export class Block {
     this.group.add(buildQuays(this.meta.quays));
     if (this.gtaCurbs.length) {
       // krawężniki betonowe 20 x 15 cm
-      const G = new Geo(), cc = col('#b9b6ae');
+      // InstancedMesh: jeden prostopadłościan i macierze zamiast ~80 MB wierzchołków na blok
+      const list: THREE.Matrix4[] = [];
       for (const line of this.gtaCurbs) for (let k = 0; k < line.length - 1; k++) {
         const [ax, az] = line[k], [bx, bz] = line[k + 1], L = Math.hypot(bx - ax, bz - az); if (L < 0.05 || L > 4) continue;
-        const tx = (bx - ax) / L, tz = (bz - az) / L, y = this.heightAt((ax + bx) / 2, (az + bz) / 2) ?? 0;
-        G.box([ax, az], [tx, tz], [-tz, tx], -0.02, L + 0.02, y - 0.1, y + 0.14, -0.1, 0.1, cc, true);
+        const tx = (bx - ax) / L, tz = (bz - az) / L, y = this.heightAt((ax + bx) / 2, (az + bz) / 2) ?? 0, w = L + 0.04;
+        list.push(new THREE.Matrix4().set(tx * w, 0, -tz * 0.2, (ax + bx) / 2, 0, 0.24, 0, y + 0.02, tz * w, 0, tx * 0.2, (az + bz) / 2, 0, 0, 0, 1));
       }
-      const m = new THREE.Mesh(G.build(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 })); m.name = 'gta-krawezniki'; m.receiveShadow = true; this.group.add(m);
+      if (list.length) {
+        const m = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial({ color: col('#b9b6ae'), roughness: 0.85 }), list.length);
+        list.forEach((mx, k) => m.setMatrixAt(k, mx)); m.computeBoundingSphere(); m.name = 'gta-krawezniki'; m.receiveShadow = true; this.group.add(m);
+      }
     }
     this.addCentrumProps();
     this.group.add(buildLandStuff(this.meta, (x, z) => this.heightAt(x, z) ?? 0));
@@ -1266,6 +1274,7 @@ export class Block {
     this.grass.count = 0; this.grass.frustumCulled = false; this.grass.receiveShadow = true; this.grass.name = 'blok-trawa';
     this.grass.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.group.add(this.grass);
+    freeAfterUpload(this.group);
   }
 
   private chunkMesh(i: number, j: number, step: number) {
@@ -1290,6 +1299,7 @@ export class Block {
     g.computeBoundingSphere();
     const ch = this.chunks.find((c) => c.i === i && c.j === j);
     const me = new THREE.Mesh(g, ch?.mat ?? this.mat); me.receiveShadow = true; me.name = `blok-grunt-${i}-${j}-${step}`;
+    freeAfterUpload(me);
     this.group.add(me);
     return me;
   }

@@ -4,7 +4,7 @@ import * as THREE from 'three';
 // umieścić na hostingu z limitem liczby plików. Zwykły build tego nie używa (VITE_PACKED nieustawione).
 
 interface Index { packs: string[]; files: Record<string, [number, number, number]> }
-const KEEP = 14;                                   // tyle ostatnio używanych paczek trzymamy w pamięci
+const KEEP = 14;                                   // tyle ostatnio używanych paczek trzymamy w pamięci (paczka 0 = wspólne podstawy, zawsze)
 
 export async function initPacks(base: string) {
   const nativeFetch = window.fetch.bind(window);
@@ -21,7 +21,7 @@ export async function initPacks(base: string) {
       p.then((b) => ready.set(i, b), () => packs.delete(i));        // nieudane pobranie nie zostaje w pamięci — można ponowić
     }
     packs.set(i, p);
-    if (packs.size > KEEP) { const old = packs.keys().next().value!; packs.delete(old); ready.delete(old); }
+    if (packs.size > KEEP) { const old = [...packs.keys()].find((k) => k !== 0)!; packs.delete(old); ready.delete(old); }
     return p;
   };
   const type = (k: string) => (k.endsWith('.jpg') ? 'image/jpeg' : k.endsWith('.png') ? 'image/png' : k.endsWith('.json') ? 'application/json' : 'application/octet-stream');

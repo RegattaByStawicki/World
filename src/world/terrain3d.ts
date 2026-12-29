@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { dataUrl } from '../core/loader';
+import { freeAfterUpload } from '../core/free';
 import { deciduous, conifer } from './trees';
 
 // Mapa 3D „piksel po pikselu”: siatka terenu z NMPT (GUGiK, 1 m — dachy, korony drzew, nabrzeża, hałdy)
@@ -387,6 +388,7 @@ export class Terrain3D {
     const m = new THREE.Mesh(g, mat);
     m.castShadow = n.l <= 1; m.receiveShadow = true;
     m.name = 'teren3d:' + n.key;
+    freeAfterUpload(m, ['position', 'index']);      // pozycje zostają: klik na mapie (pickPoint)
     return m;
   }
 }
