@@ -1114,7 +1114,7 @@ export class Block {
   private trees: Trees[] = []; private fields: (() => void)[] = [];
   private gtaZone: number[] | null = null; private gtaShore: number[][][] | null = null; private gtaCurbs: number[][][] = []; private gtaCls: ((x: number, z: number) => number) | null = null;
   private mat!: THREE.MeshStandardMaterial;
-  private ids: Uint8Array | null = null; private tintPx: Uint8ClampedArray | null = null;
+  private ids: Uint8Array | null = null; private idN = 0; private tintPx: Uint8ClampedArray | null = null;
   private grass: THREE.InstancedMesh | null = null; private grassAt = new THREE.Vector2(1e9, 1e9);
   private gTime = { value: 0 };
 
@@ -1139,8 +1139,17 @@ export class Block {
     this.gn = this.meta.gn; this.H = new Float32Array(gb.length); for (let i = 0; i < gb.length; i++) this.H[i] = gb[i] / 100;
     if (MAP_OPT.seabed != null) for (let i = 0; i < this.H.length; i++) if (this.H[i] < MAP_OPT.cut) this.H[i] = MAP_OPT.seabed;
     const ld = (f: string) => new Promise<THREE.Texture>((res, rej) => new THREE.TextureLoader().load(url(f), res, undefined, rej));
-    const [tMat, tTint] = await Promise.all([ld('mat.png'), ld('tint.jpg')]);
-    tMat.flipY = false; tTint.flipY = false; tMat.needsUpdate = true; tTint.needsUpdate = true; tMat.magFilter = THREE.NearestFilter; tMat.minFilter = THREE.NearestFilter; tMat.generateMipmaps = false; tMat.colorSpace = THREE.NoColorSpace;
+    const [tMat0, tTint] = await Promise.all([ld('mat.png'), ld('tint.jpg')]);
+    // mapa materiałów: jeden kanał zamiast RGBA (4× mniej pamięci GPU), kopia w RAM tylko do trawy
+    const mi = tMat0.image as HTMLImageElement, MW = mi.width, mb = new Uint8Array(MW * MW);
+    { const c = document.createElement('canvas'); c.width = MW; c.height = Math.min(512, MW); const x = c.getContext('2d', { willReadFrequently: true })!;
+      for (let y = 0; y < MW; y += c.height) { x.clearRect(0, 0, MW, c.height); x.drawImage(mi, 0, -y); const px = x.getImageData(0, 0, MW, c.height).data; for (let i = 0, e = Math.min(px.length / 4, (MW - y) * MW); i < e; i++) mb[y * MW + i] = px[i * 4]; }
+      c.width = c.height = 1; }
+    this.idN = QUALITY.mobile ? MW >> 1 : MW;
+    if (this.idN === MW) this.ids = mb; else { const q = this.idN; this.ids = new Uint8Array(q * q); for (let r = 0; r < q; r++) for (let c = 0; c < q; c++) this.ids[r * q + c] = mb[r * 2 * MW + c * 2]; }
+    const tMat = new THREE.DataTexture(mb, MW, MW, THREE.RedFormat, THREE.UnsignedByteType); tMat.unpackAlignment = 1; tMat.magFilter = tMat.minFilter = THREE.NearestFilter; tMat.colorSpace = THREE.NoColorSpace; tMat.needsUpdate = true;
+    if (QUALITY.mobile) tMat.onUpdate = () => { (tMat.image as { data: unknown }).data = null; };
+    tTint.flipY = false; tTint.needsUpdate = true;
     tTint.colorSpace = THREE.SRGBColorSpace; tTint.anisotropy = aniso;
     const [x0, z0, x1] = this.meta.bounds, size = x1 - x0;
     this.mat = new THREE.MeshStandardMaterial({ roughness: 0.95 });
@@ -1174,12 +1183,13 @@ export class Block {
       tG.magFilter = tG.minFilter = THREE.NearestFilter; tG.generateMipmaps = false; tG.colorSpace = THREE.NoColorSpace; tG.needsUpdate = true;
       const tL = await (gtaLayers ??= (async () => {
       const imgs = await Promise.all(gj.layers.map((n) => new Promise<HTMLImageElement>((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = rej; im.src = THREE.DefaultLoadingManager.resolveURL(url(`../../tex/gta_${n}.jpg`)); })));
-      const TS = 1024, cv = document.createElement('canvas'); cv.width = cv.height = TS; const cx = cv.getContext('2d', { willReadFrequently: true })!;
+      const TS = QUALITY.mobile ? 512 : 1024, cv = document.createElement('canvas'); cv.width = cv.height = TS; const cx = cv.getContext('2d', { willReadFrequently: true })!;
       const data = new Uint8Array(TS * TS * 4 * imgs.length);
       imgs.forEach((im, k) => { cx.drawImage(im, 0, 0, TS, TS); data.set(cx.getImageData(0, 0, TS, TS).data, k * TS * TS * 4); });
       const tL = new THREE.DataArrayTexture(data, TS, TS, imgs.length);
       tL.wrapS = tL.wrapT = THREE.RepeatWrapping; tL.minFilter = THREE.LinearMipmapLinearFilter; tL.magFilter = THREE.LinearFilter;
       tL.generateMipmaps = true; tL.colorSpace = THREE.SRGBColorSpace; tL.anisotropy = aniso; tL.needsUpdate = true;
+      tL.onUpdate = () => { (tL.image as { data: unknown }).data = null; };      // po wysłaniu na GPU kopia w RAM niepotrzebna
       return tL;
       })());
       gtaU = { tG: { value: tG }, tL: { value: tL }, uZ: { value: new THREE.Vector4(zx0, zz0, zx1, zz1) }, uGs: { value: gj.step }, uGn: { value: new THREE.Vector2(GW, GH) } };
@@ -1270,9 +1280,8 @@ export class Block {
     ls.children.filter((o) => (o as THREE.InstancedMesh).isInstancedMesh).forEach((o, k) => this.fields.push(toField('lad-' + ls.children.length + '-' + k, o as THREE.InstancedMesh, 420, { shadow: true, mirror: true, cell: 80 })));
     this.group.add(ls);
     // piksele map materiałów i koloru (do rozsiewania kępek trawy)
-    const px = (img: HTMLImageElement | ImageBitmap) => { const c = document.createElement('canvas'); c.width = img.width; c.height = img.height; const x = c.getContext('2d', { willReadFrequently: true })!; x.drawImage(img, 0, 0); return x.getImageData(0, 0, img.width, img.height).data; };
-    const md = px(tMat.image as HTMLImageElement); this.ids = new Uint8Array(md.length / 4); for (let i = 0; i < this.ids.length; i++) this.ids[i] = md[i * 4];
-    this.tintPx = px(tTint.image as HTMLImageElement);
+    const px = (img: HTMLImageElement | ImageBitmap, w = img.width) => { const c = document.createElement('canvas'); c.width = w; c.height = Math.round(img.height * w / img.width); const x = c.getContext('2d', { willReadFrequently: true })!; x.imageSmoothingEnabled = w !== img.width && w <= 512; x.drawImage(img, 0, 0, c.width, c.height); return x.getImageData(0, 0, img.width, img.height).data; };
+    this.tintPx = px(tTint.image as HTMLImageElement, 512);
     const gm = new THREE.MeshStandardMaterial({ map: grassTex(), alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.95 });
     gm.onBeforeCompile = (sh) => {
       sh.uniforms.uGT = this.gTime;
@@ -1320,7 +1329,7 @@ export class Block {
 
   private scatterGrass(cx: number, cz: number) {
     const g = this.grass!, ids = this.ids!, tp = this.tintPx!, [x0, z0, x1] = this.meta.bounds, size = x1 - x0;
-    const MN = Math.round(size / this.meta.matStep), TN = Math.round(Math.sqrt(tp.length / 4));
+    const MN = this.idN, idS = size / MN, TN = Math.round(Math.sqrt(tp.length / 4));
     const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), col = new THREE.Color(), p = new THREE.Vector3(), sc = new THREE.Vector3();
     let n = 0; const R = 95, st = 0.75;
     for (let z = Math.floor((cz - R) / st) * st; z < cz + R && n < g.instanceMatrix.count; z += st) {
@@ -1329,7 +1338,7 @@ export class Block {
         const px = x + (h1 - 0.5) * st, pz = z + (h2 - 0.5) * st;
         const d2 = (px - cx) ** 2 + (pz - cz) ** 2; if (d2 > R * R) continue;
         if (px < x0 || pz < z0 || px >= x1 || pz >= z0 + size) continue;
-        const id = ids[Math.floor((pz - z0) / this.meta.matStep) * MN + Math.floor((px - x0) / this.meta.matStep)];
+        const id = ids[Math.floor((pz - z0) / idS) * MN + Math.floor((px - x0) / idS)];
         const dens = id === 9 ? 0.9 : id === 1 ? 0.25 : 0;          // kępki tylko na mokradłach i wysokiej łące
         if (hash(px, pz) > dens * (1 - Math.sqrt(d2) / R * 0.6)) continue;
         const y = this.heightAt(px, pz) ?? 0; if (y < 0.05) continue;

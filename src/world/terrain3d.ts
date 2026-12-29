@@ -279,7 +279,7 @@ export class Terrain3D {
       const dv = new DataView(hb), la = dv.getUint32(0, true), lb = dv.getUint32(4 + la, true);
       const [hraw, craw, traw] = await Promise.all([inflate(hb.slice(4, 4 + la)), inflate(hb.slice(8 + la, 8 + la + lb)), inflate(hb.slice(8 + la + lb))]);
       const H = decodeHeights(hraw, N), C = new Uint8Array(craw);
-      const bmp = await createImageBitmap(ib);
+      const bmp = await (QUALITY.mobile ? createImageBitmap(ib, { resizeWidth: 512, resizeHeight: 512, resizeQuality: 'medium' }) : createImageBitmap(ib));   // telefon: 4× mniej pamięci tekstur
       const tex = new THREE.Texture(bmp as any);
       tex.colorSpace = THREE.SRGBColorSpace; tex.flipY = false; tex.anisotropy = this.aniso;
       tex.generateMipmaps = true; tex.minFilter = THREE.LinearMipmapLinearFilter; tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping;
@@ -379,9 +379,14 @@ export class Terrain3D {
     }
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-    g.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
-    g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
-    g.setAttribute('aWall', new THREE.BufferAttribute(wall, 4));
+    // zwarte formaty: 28 zamiast 48 bajtów na wierzchołek (pamięć i przepustowość GPU telefonu)
+    const VN = V + SK, nb = new Int8Array(VN * 4), ub = new Uint16Array(VN * 2), wb = new Uint16Array(VN * 4);
+    for (let k = 0; k < VN; k++) for (let e = 0; e < 3; e++) nb[k * 4 + e] = Math.round(nor[k * 3 + e] * 127);
+    for (let k = 0; k < ub.length; k++) ub[k] = Math.round(uv[k] * 65535);
+    for (let k = 0; k < wb.length; k++) wb[k] = THREE.DataUtils.toHalfFloat(wall[k]);
+    g.setAttribute('normal', new THREE.BufferAttribute(nb, 4, true));
+    g.setAttribute('uv', new THREE.BufferAttribute(ub, 2, true));
+    g.setAttribute('aWall', new THREE.Float16BufferAttribute(wb, 4));
     g.setIndex(new THREE.Uint32BufferAttribute(idx, 1));
     g.computeBoundingSphere();
     const mat = tileMat(tex);
@@ -399,7 +404,7 @@ export class Terrain3D {
     m.receiveShadow = true;
     m.name = 'teren3d:' + n.key;
     for (const a of n.ix) a.onUpload(drop);
-    freeAfterUpload(m, ['position', 'index']);      // pozycje zostają: klik na mapie (pickPoint)
+    freeAfterUpload(m, ['index']);
     return m;
   }
 }

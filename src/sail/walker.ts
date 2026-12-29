@@ -93,7 +93,7 @@ export class Walker {
     c.update();
     document.getElementById('walk-ui')!.hidden = !matchMedia('(pointer: coarse)').matches;
     const hint = document.getElementById('hint')!; hint.style.opacity = '1';
-    hint.textContent = 'WASD / strzałki — chodzenie · Shift — bieg · Spacja — skok · mysz — rozglądanie';
+    hint.textContent = matchMedia('(pointer: coarse)').matches ? 'Strzałki na ekranie: chodzenie · przesuń palcem: rozglądanie' : 'WASD / strzałki — chodzenie · Shift — bieg · Spacja — skok · mysz — rozglądanie';
     setTimeout(() => (hint.style.opacity = '0'), 8000);
     document.getElementById('place-name')!.textContent = 'Na lądzie';
     document.getElementById('place-sub')!.textContent = 'spacer';

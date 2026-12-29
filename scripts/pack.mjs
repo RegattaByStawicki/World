@@ -3,7 +3,7 @@
 import { execSync } from 'node:child_process';
 import fs from 'node:fs'; import path from 'node:path';
 const D = 'public/data/', OUT = 'dist-pack/';
-const DETAIL = [-1500, -2000, 2000, 500];          // x0, z0, x1, z1: pełna szczegółowość (L0, 1 m); całość musi zmieścić się w 256 MB
+const DETAIL = [-1500, -2000, 1500, 500];          // x0, z0, x1, z1: pełna szczegółowość (L0, 1 m); całość musi zmieścić się w 256 MB
 const LAKE = [-1600, -9000, 5200, 900];            // L1 (2 m): całe jezioro
 const BLOCKS = ['dabie-centrum', 'b0_m1', 'bm1_0', 'bm1_m1', 'b1_m1', 'b0_m2', 'bm1_m2', 'b1_m2'];
 
@@ -37,6 +37,7 @@ for (const f of walk('city')) { const m = f.match(/t_(-?\d+)_(-?\d+)/); add(m ? 
 add('t_top', 't3d/bridges.json');
 for (const a of fs.readdirSync(D + 'areas')) for (const f of walk('areas/' + a)) add('a_' + a, f);
 for (const f of walk('chars')) add('chars', f);
+for (const f of walk('yacht')) add('yacht', f);
 for (const e of fs.readdirSync(D, { withFileTypes: true })) if (e.isFile()) add('base', e.name);
 const index = { packs: [], files: {} }; let total = 0, max = 0;
 for (const [g, list] of groups) {
@@ -47,7 +48,7 @@ for (const [g, list] of groups) {
 }
 fs.writeFileSync(OUT + 'packs/index.json', JSON.stringify(index));
 let html = fs.readFileSync(OUT + 'index.html', 'utf8');
-html = html.replace(/ crossorigin/g, '').replace(/<title>.*?<\/title>/, `<title>Regatta PLAYABLE-01</title>
+html = html.replace(/ crossorigin/g, '').replace(/<title>.*?<\/title>/, `<title>Regatta PLAYABLE-02</title>
   <meta name="claude:search" content="Przeglądarkowa gra żeglarska 3D: jacht na jeziorze Dąbie w Szczecinie w skali 1:1. Gracz steruje, ustawia szoty, robi zwroty i zmienia kamery. Wersja testowa z asystami Casual, Sport i Pro. Sailing simulator, symulator żeglarski.">`);
 fs.writeFileSync(OUT + 'index.html', html);
 const all = fs.readdirSync(OUT, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => fs.statSync(path.join(e.parentPath, e.name)).size);

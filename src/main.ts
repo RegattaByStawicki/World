@@ -9,12 +9,12 @@ function lazyBlocks() {
   for (const [B, st] of blockState) {
     const [x0, z0, x1, z1] = st.bounds;
     const d = Math.hypot(Math.max(x0 - p.x, 0, p.x - x1), Math.max(z0 - p.z, 0, p.z - z1));
-    if (st.st === 'idle' && d < 1300 && ![...blockState.values()].some((o) => o.st === 'loading')) {   // po jednym naraz
+    if (st.st === 'idle' && d < (QUALITY.mobile ? 600 : 1300) && ![...blockState.values()].some((o) => o.st === 'loading')) {   // po jednym naraz
       st.st = 'loading';
       B.load(scene.environment, renderer.capabilities.getMaxAnisotropy()).then(() => {
         scene.add(B.group); st.st = 'shown'; t3d?.setHole(st.bounds, true); console.info('kwadrat', B.meta.name);
       }).catch((e) => { st.st = 'failed'; console.warn('kwadrat:', e); });
-    } else if (st.st === 'shown' && d > 2400) {
+    } else if (st.st === 'shown' && d > (QUALITY.mobile ? 1100 : 2400)) {
       // zwolnienie pamięci: nowy, niewczytany obiekt w miejsce starego
       t3d.setHole(st.bounds, false); B.dispose();
       const nb = new Block(B.baseUrl);
@@ -476,14 +476,13 @@ function setupModes() {
 function pickPoint(cx: number, cy: number) {
   const rc = new THREE.Raycaster();
   rc.setFromCamera(new THREE.Vector2((cx / innerWidth) * 2 - 1, -(cy / innerHeight) * 2 + 1), camera);
-  const meshes: THREE.Object3D[] = [];
-  t3d?.group.children.forEach((m) => { if (m.visible) meshes.push(m); });
-  const hits = rc.intersectObjects(meshes, false);
-  const wp = new THREE.Vector3(); const onWater = rc.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), wp);
-  let best: THREE.Vector3 | null = hits.length ? hits[0].point.clone() : null;
-  if (onWater && (!best || onWater.distanceTo(camera.position) < best.distanceTo(camera.position))) best = onWater;
-  if (!best && onWater) best = onWater;
-  return best;
+  // marsz po promieniu do mapy wysokości (siatki terenu nie trzymają już kopii w pamięci komputera)
+  const o = rc.ray.origin, d = rc.ray.direction, at = (t: number) => o.y + d.y * t - Math.max(0, heightAt(o.x + d.x * t, o.z + d.z * t));
+  let a = 0, b = 0.5;
+  while (b < 9000 && at(b) > 0) { a = b; b += Math.max(0.5, b * 0.02); }
+  if (b >= 9000) return null;
+  for (let i = 0; i < 16; i++) { const m = (a + b) / 2; if (at(m) > 0) a = m; else b = m; }
+  return new THREE.Vector3(o.x + d.x * b, Math.max(0, heightAt(o.x + d.x * b, o.z + d.z * b)), o.z + d.z * b);
 }
 
 // ---------- pętla ----------

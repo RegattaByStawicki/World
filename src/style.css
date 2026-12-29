@@ -43,7 +43,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--deep);
 
 /* --- żeglowanie --- */
 .top-btns { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; pointer-events: auto; }
-#sail-ui { position: absolute; inset: 0; pointer-events: none; --l: max(12px, env(safe-area-inset-left)); --r: max(12px, env(safe-area-inset-right)); --b: max(34px, calc(env(safe-area-inset-bottom) + 30px)); }
+#sail-ui, #walk-ui { position: absolute; inset: 0; pointer-events: none; --l: max(12px, env(safe-area-inset-left)); --r: max(12px, env(safe-area-inset-right)); --b: max(34px, calc(env(safe-area-inset-bottom) + 30px)); }
 #sail-ui[hidden] { display: none; }
 #sail-ui button { font-family: inherit; color: var(--ink); touch-action: manipulation; }
 #sail-ui button:focus-visible, .start button:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
@@ -95,7 +95,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--deep);
   #sail-ui .sail-set { bottom: calc(var(--b) + 140px); max-height: 56vh; }
 }
 @media (max-width: 600px) {
-  #sail-ui { --b: max(52px, calc(env(safe-area-inset-bottom) + 46px)); }
+  #sail-ui, #walk-ui { --b: max(52px, calc(env(safe-area-inset-bottom) + 46px)); }
   .btn { padding: 0 12px; min-height: 44px; font-size: 14px; }
   .sailing .title { display: none; } .sailing #hud .top { justify-content: flex-end; }
   .sail-inst { width: 168px; padding: 10px; top: max(66px, calc(env(safe-area-inset-top) + 58px)); }
@@ -109,7 +109,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--deep);
   .sail-inst { top: max(8px, env(safe-area-inset-top)); width: 190px; padding: 8px 10px; } .inst-grid { grid-template-columns: 1fr 1fr; gap: 2px 8px; } .inst-grid b { font-size: 15px; } .inst-grid span { font-size: 11px; }
   .inst-wind { margin-bottom: 4px; } .wind-rose { width: 58px; height: 58px; } .wind-boat { transform: translate(-50%,-50%) scale(.7); } .trim { margin-top: 6px; }
   .minimap { width: 110px; height: 110px; top: 62px; } .pad { width: 62px; height: 62px; }
-  #sail-ui { --b: 26px; } .sail-acts { bottom: var(--b); } #sail-ui .sail-set { bottom: calc(var(--b) + 50px); max-height: 74vh; }
+  #sail-ui, #walk-ui { --b: 26px; } .sail-acts { bottom: var(--b); } #sail-ui .sail-set { bottom: calc(var(--b) + 50px); max-height: 74vh; }
   .act { padding: 0 9px; font-size: 13px; }
 }
 
@@ -136,13 +136,14 @@ body:has(.start) #hud .top, body:has(.start) #hint { visibility: hidden; }
 .simple .inst-grid > :nth-child(n+4), .simple .trim { display: none; }
 .simple .sail-inst { width: 208px; }
 .no-sheet .sail-pad.right, .simple #act-trim, .simple #act-course { display: none; }
+#walk-ui .pad { color: #fff; } @media (pointer: coarse) { .hint { bottom: 150px !important; } }
 #sail-ui .sail-set .wide { margin-top: 6px; }
-#diag { position: fixed; right: max(10px, env(safe-area-inset-right)); bottom: 34px; z-index: 20; padding: 8px 10px; border-radius: 10px; background: rgba(4,12,18,.82); color: #d8e8f0; pointer-events: none; }
+#diag { position: fixed; right: max(10px, env(safe-area-inset-right)); bottom: 34px; z-index: 20; padding: 8px 10px; border-radius: 10px; background: rgba(4,12,18,.82); color: #d8e8f0; pointer-events: auto; cursor: pointer; }
 #diag[hidden] { display: none; } #diag canvas { display: block; width: 240px; height: 48px; } #diag pre { margin: 6px 0 0; font: 12px/1.45 ui-monospace, Menlo, Consolas, monospace; white-space: pre-wrap; max-width: 380px; }
 @media (max-width: 860px) { .coach { max-width: 88vw; } }
 @media (max-width: 600px) {
   .coach { top: auto; bottom: calc(var(--b) + 144px); width: 88vw; font-size: 15px; padding: 10px 14px; }
-  .wheel { width: 190px; } #diag { bottom: auto; top: 230px; left: 10px; right: auto; } #diag pre { font-size: 11px; }
+  .wheel { width: 190px; } #diag { bottom: auto; top: 232px; left: 12px; right: 12px; } #diag.min { left: auto; padding: 6px 9px; } #diag.min canvas { display: none; } #diag.min pre { margin: 0; } #diag pre { font-size: 11px; }
   .simple .sail-inst { width: 162px; } .simple .inst-grid { grid-template-columns: 1fr; } .simple .inst-grid > :nth-child(-n+2) { display: none; } .simple .inst-wind { margin-bottom: 6px; }
 }
 @media (max-height: 500px) { .coach { top: 10px; max-width: 40vw; font-size: 14px; } .wheel { height: 62px; width: 180px; } .wheel b { width: 48px; height: 48px; } }

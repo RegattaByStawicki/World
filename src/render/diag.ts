@@ -14,6 +14,8 @@ export class Diag {
   private t: number[] = []; private last = 0; private shown = 0; private cpu = 0; private gpu: ReturnType<typeof gpuInfo>; private calls = 0; private tris = 0;
   constructor(private r: THREE.WebGLRenderer, private q: AutoQuality, private extra: () => string[]) {
     this.gpu = gpuInfo(r); this.el.id = 'diag'; this.el.hidden = true; this.cv.width = 240; this.cv.height = 48; this.el.append(this.cv, this.tx); document.body.appendChild(this.el);
+    // telefon: domyślnie dwie linijki, dotknięcie rozwija całość
+    if (matchMedia('(max-width: 600px)').matches) this.el.classList.add('min'); this.el.onclick = () => { if (matchMedia('(max-width: 600px)').matches) this.el.classList.toggle('min'); this.shown = 0; };
     r.info.autoReset = false;
     addEventListener('keydown', (e) => { if (e.key === 'F3') { e.preventDefault(); this.toggle(); } });
     if (/[?&#]diag/.test(location.href)) this.toggle(true);
@@ -27,6 +29,7 @@ export class Diag {
     this.calls = this.r.info.render.calls; this.tris = this.r.info.render.triangles;
     if (now - this.shown < 400 || this.t.length < 5) return; this.shown = now;
     const s = [...this.t].sort((a, b) => a - b), avg = s.reduce((a, b) => a + b) / s.length, p99 = s[Math.min(s.length - 1, Math.floor(s.length * 0.99))], m = (performance as any).memory, f = fieldStats(), i = this.r.info, d = this.r.getDrawingBufferSize(new THREE.Vector2());
+    if (this.el.classList.contains('min')) { this.tx.textContent = `FPS ${(1000 / avg).toFixed(0)}  najgorsze 1% ${p99.toFixed(0)} ms\n${(this.tris / 1e6).toFixed(2)} mln trójk.  dotknij: więcej`; return; }
     this.tx.textContent = [
       `FPS ${(1000 / avg).toFixed(0)}   klatka ${avg.toFixed(1)} ms   najgorsze 1% ${p99.toFixed(0)} ms`,
       `procesor ${this.cpu.toFixed(1)} ms   ${avg > 20 && this.cpu < avg * 0.5 ? 'ogranicza karta graficzna' : avg > 20 ? 'ogranicza procesor' : 'zapas mocy'}`,
